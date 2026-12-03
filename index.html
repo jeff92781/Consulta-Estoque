@@ -672,15 +672,16 @@ function etqRender(){
     <td data-l="Código"><span class="cod">${esc(r.it.cod)}</span><div class="sub">${esc(r.fam?r.fam.produto:(r.it.desc||''))}</div></td>
     <td class="n" data-l="Metragem">${r.nP>1?`<b>${r.nP} ×</b> `:''}${fmt(r.pieceM)} m${r.nP>1?`<div class="sub">${r.nP} lances · ${fmt(r.nP*r.pieceM)} m</div>`:''}</td>
     <td data-l="Lote">${esc(r.it.lote||'—')}</td>
-    <td data-l="Tipo"><select data-tp="${i}" aria-label="Tipo do item ${esc(r.it.item)}">${['bobina','rolo','padrao'].map(t=>`<option value="${t}"${r.tipo===t?' selected':''}>${t==='bobina'&&r.bob?'Bobina '+r.bob:ETQ_TIPO[t]}</option>`).join('')}</select></td>
+    <td data-l="Tipo"><select data-tp="${i}" aria-label="Tipo do item ${esc(r.it.item)}">${BOBBIN_RULES.filter(b=>b.tare>0).map(b=>{const n=b.name.replace('Bobina ','');return `<option value="bobina|${n}"${r.tipo==='bobina'&&r.bob===n?' selected':''}>Bobina ${n} (${fmt(b.tare)} kg)</option>`}).join('')}${['rolo','padrao'].map(t=>`<option value="${t}"${r.tipo===t?' selected':''}>${ETQ_TIPO[t]}</option>`).join('')}</select></td>
     <td class="n" data-l="Peso líq.">${r.kgm?fmtKg(r.net):'—'}${r.nP>1&&r.kgm?'<div class="sub">por lance</div>':''}</td>
     <td class="n" data-l="Peso bruto">${r.kgm?fmtKg(r.gross):'—'}${r.nP>1&&r.kgm?'<div class="sub">por lance</div>':''}</td>
     <td class="n" data-l="Etiquetas"><b>${r.qtd}</b></td>
     <td data-l="Status">${r.tipo==='padrao'?'<span class="st s-tr">Não imprime</span>':e?`<span class="st s-no">${esc(e)}</span>`:'<span class="st s-ok">Pronto</span>'}</td></tr>`}).join('');
   tb.querySelectorAll('tr[data-i]').forEach(tr=>tr.onclick=e=>{if(e.target.closest('input,select'))return;etqSel=+tr.dataset.i;etqRender()});
   tb.querySelectorAll('[data-on]').forEach(c=>c.onchange=()=>{etqRows[+c.dataset.on].on=c.checked;etqTotals()});
-  tb.querySelectorAll('[data-tp]').forEach(s=>s.onchange=()=>{const r=etqRows[+s.dataset.tp];r.tipo=s.value;r.qtd=ETQ_QTD[r.tipo]*r.nP;r.on=r.qtd>0;
-    if(r.tipo==='rolo'){r.gross=r.net}else if(r.tipo==='bobina'&&!r.bob){const b=bobbinForWeight(Math.min(r.net,1200));const bb=b.tare?b:BOBBIN_RULES[1];r.bob=bb.name.replace('Bobina ','');r.gross=r.net+bb.tare}
+  tb.querySelectorAll('[data-tp]').forEach(s=>s.onchange=()=>{const r=etqRows[+s.dataset.tp],[t,n]=s.value.split('|');r.tipo=t;r.qtd=ETQ_QTD[r.tipo]*r.nP;r.on=r.qtd>0;
+    // peso bruto sempre recalculado: bobina = líquido + tara da bobina escolhida · rolo = líquido
+    if(t==='bobina'){const bb=BOBBIN_RULES.find(b=>b.name==='Bobina '+n)||BOBBIN_RULES[1];r.bob=n;r.tare=bb.tare;r.gross=r.net+bb.tare}else{r.bob='';r.tare=0;r.gross=r.net}
     etqRender()});
   const r=etqRows[etqSel];$('#etqPrev').innerHTML=r&&r.qtd&&!etqErr(r)?etqLabel(r):`<div class="sub" style="padding:20px">${r?(r.qtd?esc(etqErr(r)):'Item sem etiqueta (rolo 100 m padrão).'):''}</div>`;
   etqScale();etqTotals()}
