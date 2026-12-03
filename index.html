@@ -83,6 +83,7 @@ table.g{width:100%;min-width:980px;border-collapse:collapse;font-size:13.5px;tab
 .bigdrop svg{width:38px;height:38px;color:var(--acc);flex:none}.bigdrop b{display:block;font-size:18px}.bigdrop small{display:block;color:var(--mute);font-size:13px}
 .bigdrop input{display:none}.bigdrop:focus-within{outline:2px solid var(--acc);outline-offset:2px}
 #out{display:flex;flex-direction:column;gap:14px}
+#out[hidden],#modPeso[hidden]{display:none!important}
 .mail textarea{min-height:170px;font-family:inherit;font-size:14px;line-height:1.5}
 .mods{display:flex;gap:4px;background:#1f252a;border:1px solid #39424a;border-radius:8px;padding:3px;margin-right:auto}
 .mods button{background:transparent;border:0;color:#b5bdc4;font-size:14px;font-weight:500;padding:7px 14px;border-radius:6px;cursor:pointer;min-height:34px}
@@ -228,7 +229,7 @@ function renderPill(){
   pill.title=stale?'O robô não envia há mais de 15 minutos. Verifique o PC com o Qubex aberto.':''}
 
 /* ---------- PDF ---------- */
-pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+if(window.pdfjsLib)pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 function linesFromItems(items){const rows=[];
   for(const it of items){if(!it.str||!it.str.trim())continue;const y=it.transform[5],x=it.transform[4];let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r){r={y,cells:[]};rows.push(r)}r.cells.push({x,s:it.str})}
   rows.sort((a,b)=>b.y-a.y);return rows.map(r=>r.cells.sort((a,b)=>a.x-b.x).map(c=>c.s).join(' ').replace(/\s+/g,' ').trim())}
@@ -259,7 +260,7 @@ function parseOrder(L){
     fil:hc?hc[1]:(fi>=0&&/^\d{4}$/.test(L[fi+1]||'')?L[fi+1]:'')}}
 window.__parseOrder=parseOrder;
 async function readPdf(file){
-  try{const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let L=[];
+  try{if(!window.pdfjsLib)throw new Error('leitor de PDF não carregou (sem internet ou CDN bloqueado)');const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let L=[];
     for(let p=1;p<=doc.numPages;p++){const c=await(await doc.getPage(p)).getTextContent();L=L.concat(linesFromItems(c.items))}
     const o=parseOrder(L);if(!o.items.length)throw new Error('Nenhum item reconhecido no PDF.');order={...o,file:file.name};run();pvFromOrder();toast(`${o.items.length} item(ns) lidos · ${o.tipo||'documento'} ${o.num||''}`)}
   catch(e){toast('Erro no PDF: '+e.message)}}
