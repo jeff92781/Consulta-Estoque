@@ -262,10 +262,10 @@ async function autoFetch(){
     const j=await r.json();autoInfo.chk=new Date();
     if(!j.ok)throw new Error(j.erro||'resposta inválida');
     autoInfo.err='';autoInfo.robErr=j.ultimoErro?String(j.ultimoErro):'';
-    if(j.at&&j.rows&&j.rows.length&&(meta.src!=='auto'||j.at!==meta.at)){
+    if(j.at&&j.rows&&j.rows.length&&(meta.src!=='auto'||j.at!==meta.at||!stock.some(l=>l.valor>0))){
       // colunas pelo nome do cabeçalho (base nova: Filial, Produto, Descrição, Lote, Disponível, Valor (R$))
       const C=(j.cols||['Filial','Produto','Descrição','Armaz.','Lote','Endereço','Disponível']).map(norm),ix=n=>C.indexOf(n);
-      const I={f:ix('filial'),cod:ix('produto'),desc:ix('descricao'),lote:ix('lote'),disp:ix('disponivel'),valor:ix('valorr')};
+      const I={f:ix('filial'),cod:ix('produto'),desc:ix('descricao'),lote:ix('lote'),disp:ix('disponivel'),valor:Math.max(ix('valorr'),ix('rtotcto'),ix('valor'),ix('totcto'))};
       setStock(j.rows.map(x=>({f:padF(x[I.f]),cod:String(x[I.cod]).trim().toUpperCase(),desc:String(x[I.desc]),lote:String(x[I.lote]),disp:num(x[I.disp]),valor:I.valor>=0?num(x[I.valor]):0})),{at:j.at,src:'auto',silent:true})}
   }catch(e){autoInfo.chk=new Date();autoInfo.err=e.message||String(e)}
   renderAuto();renderPill()}
