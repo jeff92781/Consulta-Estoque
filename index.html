@@ -376,7 +376,7 @@ function buildMail(R,o){
   fs.forEach(f=>{const it=byF[f];L.push(`Material pendente referente ${plural(it,'ao item','aos itens')} ${listJoin(it.map(x=>x.r.item))} ${plural(it,'será transferido','serão transferidos')} da filial ${names[f]||f}, com previsão de chegada até ${eta}.`)});
   const sem=info.filter(x=>x.qLeft>0);
   if(sem.length){if(!fs.length)L.push('');
-    L.push(`${plural(sem,'Item','Itens')} ${listJoin(sem.map(x=>x.r.item+(x.qTr?` (saldo de ${fmt(x.qLeft)} ${un(x.r)})`:'')))} sem disponibilidade em estoque para transferência no momento.`)}
+    L.push(`${plural(sem,'Item','Itens')} ${listJoin(sem.map(x=>x.r.item+(x.qTr?` (saldo de ${fmt(x.qLeft)} ${un(x.r)})`:'')))} sem disponibilidade em estoque para transferência no momento. Poderemos enviar ${plural(sem,'o item','os itens')} para produção, tendo em vista que o prazo médio é de pelo menos 7 dias úteis?`)}
   return L.join('\n')}
 async function copy(t,msg){if(!t){toast(msg);return}try{await navigator.clipboard.writeText(t);toast(msg)}catch(e){toast('Não foi possível copiar neste navegador')}}
 
