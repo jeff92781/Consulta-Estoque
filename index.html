@@ -263,7 +263,10 @@ async function autoFetch(){
     if(!j.ok)throw new Error(j.erro||'resposta inválida');
     autoInfo.err='';autoInfo.robErr=j.ultimoErro?String(j.ultimoErro):'';
     if(j.at&&j.rows&&j.rows.length&&(meta.src!=='auto'||j.at!==meta.at)){
-      setStock(j.rows.map(x=>({f:padF(x[0]),cod:String(x[1]).trim().toUpperCase(),desc:String(x[2]),arm:String(x[3]),lote:String(x[4]),end:String(x[5]),disp:num(x[6]),saldo:num(x[7]),valor:num(x[8])})),{at:j.at,src:'auto',silent:true})}
+      // colunas pelo nome do cabeçalho (base nova: Filial, Produto, Descrição, Lote, Disponível, Valor (R$))
+      const C=(j.cols||['Filial','Produto','Descrição','Armaz.','Lote','Endereço','Disponível']).map(norm),ix=n=>C.indexOf(n);
+      const I={f:ix('filial'),cod:ix('produto'),desc:ix('descricao'),lote:ix('lote'),disp:ix('disponivel'),valor:ix('valorr')};
+      setStock(j.rows.map(x=>({f:padF(x[I.f]),cod:String(x[I.cod]).trim().toUpperCase(),desc:String(x[I.desc]),lote:String(x[I.lote]),disp:num(x[I.disp]),valor:I.valor>=0?num(x[I.valor]):0})),{at:j.at,src:'auto',silent:true})}
   }catch(e){autoInfo.chk=new Date();autoInfo.err=e.message||String(e)}
   renderAuto();renderPill()}
 function renderAuto(){
@@ -413,9 +416,9 @@ const stLbl=k=>only&&k==='ok'?['Atende na filial','s-ok']:only&&k==='no'?['Não 
 const grp=al=>{const m=new Map();al.forEach(a=>{const g=m.get(a.l)||{l:a.l,q:0,n:0,sz:new Set()};g.q+=a.q;g.n++;g.sz.add(a.q);m.set(a.l,g)});return[...m.values()]};
 const cut=g=>`${fmt(g.q)} de ${fmt(g.l.disp)} m`+(g.n>1?` <span class="sub">(${g.n} lances)</span>`:'');
 const brl=v=>v.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const custoM=l=>l.saldo>0&&l.valor>0?l.valor/l.saldo:0;   // R$ por metro do lote = R$ Tot.Cto. ÷ Saldo Lote
-const alloc=(al,noEx)=>grp(al).map(g=>`<div class="al"><span class="k">Filial</span><span><b>${esc(fname(g.l.f))}</b></span><span class="k">Lote</span><span><b>${esc(g.l.lote)}</b></span><span class="k">Endereço</span><span><span class="end">${esc(g.l.end||'sem endereço')}</span></span><span class="k">Corte</span><span>${cut(g)}${!noEx&&Math.abs(g.l.disp-g.q)<1e-9?' <b class="wrn">· lote exato</b>':''}</span>${custoM(g.l)?`<span class="k">Custo</span><span>${brl(g.q*custoM(g.l))} <span class="sub">(${brl(custoM(g.l))}/m)</span></span>`:''}</div>`).join('<div class="sep"></div>');
-const urgBox=(u,hasTr)=>`<div class="box urg"><span class="t">REPASSE URGENTE — lote exato na prioritária</span>${grp(u).map(g=>`${esc(fname(g.l.f))} · lote <b>${esc(g.l.lote)}</b> · <span class="end">${esc(g.l.end||'sem endereço')}</span> · ${fmt(g.l.disp)} m`).join('<br>')}<br>${hasTr?'Verificar o lote físico antes de liberar. Opção de transferência indicada ao lado.':'Sem opção de transferência — só atende com este lote.'}</div>`;
+const custoM=l=>l.disp>0&&l.valor>0?l.valor/l.disp:0;   // R$ por metro = valor do disponível ÷ disponível
+const alloc=(al,noEx)=>grp(al).map(g=>`<div class="al"><span class="k">Filial</span><span><b>${esc(fname(g.l.f))}</b></span><span class="k">Lote</span><span><b>${esc(g.l.lote)}</b></span><span class="k">Corte</span><span>${cut(g)}${!noEx&&Math.abs(g.l.disp-g.q)<1e-9?' <b class="wrn">· lote exato</b>':''}</span>${custoM(g.l)?`<span class="k">Custo</span><span>${brl(g.q*custoM(g.l))} <span class="sub">(${brl(custoM(g.l))}/m)</span></span>`:''}</div>`).join('<div class="sep"></div>');
+const urgBox=(u,hasTr)=>`<div class="box urg"><span class="t">REPASSE URGENTE — lote exato na prioritária</span>${grp(u).map(g=>`${esc(fname(g.l.f))} · lote <b>${esc(g.l.lote)}</b> · ${fmt(g.l.disp)} m`).join('<br>')}<br>${hasTr?'Verificar o lote físico antes de liberar. Opção de transferência indicada ao lado.':'Sem opção de transferência — só atende com este lote.'}</div>`;
 function render(){
   const R=lastRes,o=order;const c=k=>R.filter(r=>r.st===k).length;
   const orig=[...new Set(R.flatMap(r=>r.al.map(a=>a.l.f)).filter(f=>f!==prio))].sort();
@@ -450,11 +453,11 @@ function render(){
   ${(()=>{const m=buildMail(R,o);return m?`<section class="grid mail"><div class="gbar"><strong>Mensagem ao vendedor</strong><button class="btn sm pri" id="cpMail">Copiar mensagem</button></div><div style="padding:12px"><textarea id="mailTxt" aria-label="Mensagem ao vendedor">${esc(m)}</textarea><p class="note">Previsão de transferência: 3 dias úteis a partir de hoje (sem contar sábado e domingo; feriados não descontados). O texto pode ser editado antes de copiar.</p></div></section>`:''})()}`;
   const cm=$('#cpMail');if(cm)cm.onclick=()=>copy($('#mailTxt').value,'Mensagem copiada — cole no e-mail ao vendedor');
   const u=$('#useFil');if(u)u.onclick=()=>{prio=o.fil;LS.set('cp_prio',prio);renderStock();run()};
-  $('#cpTr').onclick=()=>{const L=[];R.forEach(r=>grp(r.al.filter(a=>a.l.f!==prio)).forEach(g=>L.push(`${g.l.cod} | ${r.descE||r.desc} | Lote ${g.l.lote} | End. ${g.l.end||'-'} | ${g.n>1?g.n+' lances = ':''}${fmt(g.q)} ${r.um} | Origem ${fname(g.l.f)}`)));
+  $('#cpTr').onclick=()=>{const L=[];R.forEach(r=>grp(r.al.filter(a=>a.l.f!==prio)).forEach(g=>L.push(`${g.l.cod} | ${r.descE||r.desc} | Lote ${g.l.lote} | ${g.n>1?g.n+' lances = ':''}${fmt(g.q)} ${r.um} | Origem ${fname(g.l.f)}`)));
     copy(L.length?`Solicitação de transferência — ${o.tipo} ${o.num} (${o.cli})\nDestino: ${fname(prio)}\n\n${L.join('\n')}`:'',L.length?'Solicitação copiada':'Nenhuma transferência neste documento')};
-  $('#cpAll').onclick=()=>{const L=['Item\tCódigo\tDescrição\tQtd\tUM\tStatus\tFilial\tLote\tEndereço\tCorte\tDisponível\tCusto do corte (R$)\tRepasse urgente\tSimilar\tSimilar filial/lote'];
+  $('#cpAll').onclick=()=>{const L=['Item\tCódigo\tDescrição\tQtd\tUM\tStatus\tFilial\tLote\tCorte\tDisponível\tCusto do corte (R$)\tRepasse urgente\tSimilar\tSimilar filial/lote'];
     R.forEach(r=>{const u=r.urg?r.urg.map(a=>`${a.l.f} lote ${a.l.lote}`).join(' / '):'';const s=r.sim?r.sim.cod:'';const sl=r.sim?grp(r.sim.al).map(g=>`${fname(g.l.f)} lote ${g.l.lote} (${fmt(g.q)} de ${fmt(g.l.disp)})`).join(' / '):'';
-      const rows=r.al.length?grp(r.al):[null];rows.forEach(a=>L.push([r.item,r.cod,r.desc,fmt(r.qty),r.um,ST[r.st][0],a?fname(a.l.f):'',a?a.l.lote:'',a?a.l.end:'',a?fmt(a.q):'',a?fmt(a.l.disp):'',a&&custoM(a.l)?(a.q*custoM(a.l)).toFixed(2).replace('.',','):'',u,s,sl].join('\t')))});
+      const rows=r.al.length?grp(r.al):[null];rows.forEach(a=>L.push([r.item,r.cod,r.desc,fmt(r.qty),r.um,ST[r.st][0],a?fname(a.l.f):'',a?a.l.lote:'',a?fmt(a.q):'',a?fmt(a.l.disp):'',a&&custoM(a.l)?(a.q*custoM(a.l)).toFixed(2).replace('.',','):'',u,s,sl].join('\t')))});
     copy(L.join('\n'),'Resultado copiado — cole no Excel')}}
 /* ---------- MENSAGEM AO VENDEDOR ---------- */
 function addBiz(d,n){d=new Date(d);while(n>0){d.setDate(d.getDate()+1);if(d.getDay()!==0&&d.getDay()!==6)n--}return d}
