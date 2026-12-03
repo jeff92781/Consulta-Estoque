@@ -99,11 +99,13 @@ body[data-mod=etiquetas] .tf,body[data-mod=etiquetas] #only,body[data-mod=etique
 .etqPrevBox{width:300px;max-width:100%;flex:none;aspect-ratio:1;background:#fff;border:1px solid var(--line);border-radius:6px;overflow:hidden;position:relative}
 #etqPrev{position:absolute;top:0;left:0;transform-origin:top left}
 #etqTab tr.sel{background:var(--infob)}#etqTab tr[data-i]{cursor:pointer}#etqTab select{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px;font-size:13px}
+.f2{font-size:13px;color:var(--mute);display:inline-flex;align-items:center;gap:6px}.f2 b{color:var(--ink)}
+kbd{font:600 12px/1 ui-monospace,Consolas,monospace;background:var(--acc);color:#fff;border-radius:4px;padding:4px 7px}
 .dt{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:14px}
-.plbl{width:100mm;height:100mm;box-sizing:border-box;padding:3mm 3.5mm 2.5mm;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;justify-content:space-between;gap:1mm;overflow:hidden}
+.plbl{-webkit-print-color-adjust:exact;print-color-adjust:exact;width:100mm;height:100mm;box-sizing:border-box;padding:3mm 3.5mm 2.5mm;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;justify-content:space-between;gap:1mm;overflow:hidden}
 .pl-top{display:flex;justify-content:space-between;align-items:center;height:13mm}.pl-logo{height:12.5mm;width:auto}.pl-selo{height:12mm;width:auto}
 .pl-row{display:flex;justify-content:space-between;align-items:center}.pl-k{font-weight:700;font-size:4.6mm}
-.pl-ped{background:#000;color:#fff;font-weight:700;font-size:5.4mm;padding:.7mm 2.2mm;letter-spacing:.2mm}
+.pl-ped{-webkit-print-color-adjust:exact;print-color-adjust:exact;background:#000;color:#fff;font-weight:700;font-size:5.4mm;padding:.7mm 2.2mm;letter-spacing:.2mm}
 .pl-cli{font-weight:800;line-height:1.12;text-transform:uppercase;max-height:2.3em;overflow:hidden;flex:none}
 .pl-t{font-weight:700;font-size:4.2mm;line-height:1.18}.pl-s{font-weight:700;font-size:3.3mm;line-height:1.25}
 .pl-2c{display:flex;justify-content:space-between;align-items:center;gap:2mm}.pl-cor{font-weight:800;font-size:5.2mm;white-space:nowrap}
@@ -191,8 +193,8 @@ table.g.pvt{min-width:0;table-layout:auto}
   <div id="out"><div class="grid empty">Carregue o PDF do pedido para conferir com a base de estoque.</div></div>
   <div id="modEtq" hidden>
     <section class="grid"><div class="gbar"><strong>Etiquetas do pedido <span class="sub" id="etqDoc"></span></strong>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><label class="sub" for="etqData">Data da etiqueta</label><input type="date" id="etqData" class="dt">
-      <button class="btn sm" id="etqPrintOne">Imprimir item selecionado</button><button class="btn sm pri" id="etqPrintAll">Imprimir todas (<span id="etqTotal">0</span>)</button></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"> <button class="btn sm" id="etqClear">Limpar</button>
+      <span class="f2"><kbd>F2</kbd> imprime <b id="etqTotal">0</b> etiqueta(s) dos itens marcados</span></div></div>
       <div id="etqWarn" class="note" style="padding:0 12px"></div>
       <div class="etqWrap"><div class="scroll"><table class="g" id="etqTab"><colgroup><col style="width:38px"><col style="width:50px"><col style="width:24%"><col style="width:90px"><col style="width:110px"><col style="width:150px"><col style="width:100px"><col style="width:100px"><col style="width:76px"><col></colgroup>
         <thead><tr><th></th><th>Item</th><th>Código</th><th class="n">Metragem</th><th>Lote</th><th>Tipo</th><th class="n">Peso líq.</th><th class="n">Peso bruto</th><th class="n">Etiquetas</th><th>Status</th></tr></thead><tbody></tbody></table></div>
@@ -622,7 +624,7 @@ function etqLoad(){
 function etqErr(r){if(r.tipo==='padrao'||!r.qtd)return'';if(!r.fam)return`Família ${cleanCode(r.it.cod).slice(0,3)} sem textos fixos cadastrados`;if(!r.kgm)return'Sem peso cadastrado (kg/m)';if(!r.it.lote)return'Lote não encontrado no PDF';return''}
 function etqLabel(r){const f=r.fam||{},o=etqOrder||{},it=r.it;
   const cli=lblClean(o.cli||''),cs=cli.length<=18?7:cli.length<=24?5.8:cli.length<=30?4.9:cli.length<=38?4.2:cli.length<=48?3.6:3.2;
-  const dt=$('#etqData').value?$('#etqData').value.split('-').reverse().join('/'):'';
+  const dt=new Date().toLocaleDateString('pt-BR');   // data da impressão
   return `<div class="plbl">
   <div class="pl-top"><img src="${ETQ_IMG.logo}" alt="Cobreflex" class="pl-logo">${f.selo?`<img src="${ETQ_IMG[f.selo]}" alt="Selo INMETRO" class="pl-selo">`:''}</div>
   <div class="pl-row"><span class="pl-k">Cliente:</span><span class="pl-ped">PEDIDO: ${esc(o.num||'')}</span></div>
@@ -666,11 +668,11 @@ function printLabels(html){
   st.textContent='@page{size:100mm 100mm;margin:0}';document.body.classList.add('print-labels');
   const done=()=>{document.body.classList.remove('print-labels');st.textContent='';window.removeEventListener('afterprint',done)};
   window.addEventListener('afterprint',done);try{window.print()}catch(e){toast('Impressão bloqueada neste navegador')}setTimeout(done,1500)}
-$('#etqPrintAll').onclick=()=>{const rs=etqPrintable();if(!rs.length){toast('Nenhuma etiqueta para imprimir');return}
-  printLabels(rs.flatMap(r=>Array.from({length:r.qtd},()=>etqLabel(r))).join(''));toast(`${rs.reduce((s,r)=>s+r.qtd,0)} etiqueta(s) enviadas para impressão`)};
-$('#etqPrintOne').onclick=()=>{const r=etqRows[etqSel];if(!r||!r.qtd||etqErr(r)){toast('Selecione um item pronto para imprimir');return}printLabels(Array.from({length:r.qtd},()=>etqLabel(r)).join(''))};
-$('#etqData').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
-$('#etqData').onchange=()=>etqRender();
+function etqPrintAll(){const rs=etqPrintable();if(!rs.length){toast('Nenhuma etiqueta para imprimir');return}
+  printLabels(rs.flatMap(r=>Array.from({length:r.qtd},()=>etqLabel(r))).join(''));toast(`${rs.reduce((s,r)=>s+r.qtd,0)} etiqueta(s) enviadas para impressão`)}
+// F2 = imprimir as etiquetas dos itens marcados (só na aba Automação de etiquetas)
+document.addEventListener('keydown',e=>{if(e.key==='F2'&&curMod()==='etiquetas'){e.preventDefault();etqPrintAll()}});
+$('#etqClear').onclick=()=>{etqOrder=null;etqRows=[];etqSel=0;etqRender();toast('Etiquetas limpas — carregue o próximo pedido')};
 window.addEventListener('resize',etqScale);
 $('#etqFams').innerHTML=Object.entries(ETQ_FAM).map(([k,f])=>`<div><b>${k}</b> · ${esc(f.produto)}</div>`).join('');
 
