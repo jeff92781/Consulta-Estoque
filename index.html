@@ -363,23 +363,20 @@ function buildMail(R,o){
   const P=R.filter(r=>['tr','mx','pa','no'].includes(r.st));if(!P.length)return'';
   const h=new Date().getHours(),saud=h<12?'Bom dia':h<18?'Boa tarde':'Boa noite';
   const eta=dmy(addBiz(new Date(),3));
+  const un=r=>/^MT?$/i.test(r.um||'')?'MTS':(r.um||'');
   const info=P.map(r=>{const tr=r.al.filter(a=>a.l.f!==prio),qTr=tr.reduce((s,a)=>s+a.q,0),qLeft=r.left.reduce((s,x)=>s+x,0);
     return{r,pend:qTr+qLeft,qTr,qLeft,orig:[...new Set(tr.map(a=>a.l.f))]}});
-  const u=r=>/^MT?$/i.test(r.um||'')?'m':(r.um||'').toLowerCase();
-  const itemTxt=x=>`pendência de ${fmt(x.pend)} ${u(x.r)} do item ${x.r.item} – ${x.r.cod} – ${cleanDesc(x.r)} (${fmt(x.r.qty)} ${u(x.r)})`;
-  const head=`Pedido ${o.num||'—'} / Cliente ${o.cli||'—'}`;
-  const pergunta='Podemos seguir com faturamento parcial ou deveremos aguardar a finalização?';
-  const L=[`${saud},`,''];
-  if(info.length===1)L.push(`${head}: ${itemTxt(info[0])}. ${pergunta}`);
-  else{L.push(`${head}:`);info.forEach((x,i)=>L.push(`• ${itemTxt(x)}${i===info.length-1?'.':';'}`));L.push('',pergunta)}
+  const plural=(a,s1,s2)=>a.length>1?s2:s1;
+  const L=[`${saud},`,'',`Pedido ${o.num||'—'} / Cliente ${o.cli||'—'}:`];
+  info.forEach(x=>L.push(`•  item ${x.r.item} – ${x.r.cod} – ${cleanDesc(x.r)} - ${fmt(x.pend)} ${un(x.r)}${x.pend<x.r.qty?` (de ${fmt(x.r.qty)} ${un(x.r)})`:''}`));
+  L.push('','Podemos seguir com faturamento parcial ou deveremos aguardar a finalização?');
   // transferências agrupadas por filial de origem
   const byF={};info.forEach(x=>x.orig.forEach(f=>(byF[f]=byF[f]||[]).push(x)));
-  const fs=Object.keys(byF);
-  if(fs.length){L.push('');
-    if(info.length===1&&fs.length===1&&!info[0].qLeft)L.push(`Material pendente será transferido de ${names[fs[0]]||fs[0]}, com previsão de chegada até ${eta}.`);
-    else fs.forEach(f=>L.push(`Material pendente ${byF[f].length>1?'dos itens':'do item'} ${listJoin(byF[f].map(x=>x.r.item))} será transferido de ${names[f]||f}, com previsão de chegada até ${eta}.`))}
-  const semOrig=info.filter(x=>x.qLeft>0);
-  if(semOrig.length&&fs.length)L.push(`${semOrig.length>1?'Itens':'Item'} ${listJoin(semOrig.map(x=>x.r.item+(x.qTr?` (saldo de ${fmt(x.qLeft)} ${u(x.r)})`:'')))} sem disponibilidade para transferência no momento.`);
+  const fs=Object.keys(byF);if(fs.length)L.push('');
+  fs.forEach(f=>{const it=byF[f];L.push(`Material pendente referente ${plural(it,'ao item','aos itens')} ${listJoin(it.map(x=>x.r.item))} ${plural(it,'será transferido','serão transferidos')} da filial ${names[f]||f}, com previsão de chegada até ${eta}.`)});
+  const sem=info.filter(x=>x.qLeft>0);
+  if(sem.length){if(!fs.length)L.push('');
+    L.push(`${plural(sem,'Item','Itens')} ${listJoin(sem.map(x=>x.r.item+(x.qTr?` (saldo de ${fmt(x.qLeft)} ${un(x.r)})`:'')))} sem disponibilidade em estoque para transferência no momento.`)}
   return L.join('\n')}
 async function copy(t,msg){if(!t){toast(msg);return}try{await navigator.clipboard.writeText(t);toast(msg)}catch(e){toast('Não foi possível copiar neste navegador')}}
 
