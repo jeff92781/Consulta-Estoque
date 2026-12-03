@@ -28,6 +28,7 @@ button,select,input,textarea{font:inherit}
 .tog[aria-pressed=true]{border-color:var(--acc);color:#fff}.tog[aria-pressed=true] .sw{background:var(--acc)}.tog[aria-pressed=true] .sw::after{left:16px}
 .tog:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.tog .sw,.tog .sw::after{transition:none}}
+.pill.stale{background:#6b1f17;color:#ffd9d3}.pill.live{background:#163a26;color:#bff0d2}
 .pill{font-size:12px;padding:4px 10px;border-radius:99px;background:#232a30;color:#c8cfd5;white-space:nowrap}
 .icon{background:#232a30;border:1px solid #39424a;color:#fff;border-radius:6px;width:40px;height:38px;display:grid;place-items:center;cursor:pointer}
 .icon svg{width:18px;height:18px}
@@ -91,7 +92,15 @@ table.g{width:100%;min-width:980px;border-collapse:collapse;font-size:13.5px;tab
 </header>
 <div class="shell">
 <aside>
-  <div class="sec"><h3>ESTOQUE</h3>
+  <div class="sec"><h3>BASE AUTOMÁTICA</h3>
+    <div id="autoSt" class="note"></div>
+    <details id="autoCfg"><summary>Configurar conexão</summary>
+      <input type="text" id="autoUrl" placeholder="URL do App da Web (termina em /exec)" style="margin:6px 0" autocomplete="off">
+      <input type="text" id="autoKey" placeholder="Chave" style="margin-bottom:8px" autocomplete="off">
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm pri" id="autoOn">Conectar</button><button class="btn sm" id="autoOff">Desconectar</button></div>
+      <p class="note">A URL e a chave ficam salvas só neste navegador.</p></details>
+  </div>
+  <div class="sec"><h3>ESTOQUE (MANUAL)</h3>
     <label class="drop" id="dropX"><input type="file" id="fileX" accept=".xls,.xlsx,.csv,.txt" multiple><b>Importar estoque</b>Excel da intranet · substitui a base atual</label>
     <details><summary>Colar da tela da intranet</summary><textarea id="pasteX" placeholder="Copie a tabela com o cabeçalho e cole aqui"></textarea><button class="btn sm" id="btnPaste">Importar colagem</button></details>
     <div id="stockInfo"></div>
@@ -148,10 +157,39 @@ function rowsToStock(rows){
     const saldo=num(g('saldo')),emp=num(g('emp'));const disp=idx.disp>=0?num(g('disp')):saldo-emp;
     out.push({f:padF(g('f')),cod,desc:String(g('desc')).trim(),arm:String(g('arm')).trim(),lote:String(g('lote')).trim(),end:String(g('end')).trim(),disp})}
   return out}
-function setStock(rows){ // toda importação substitui a base inteira
-  stock=rows;const now=new Date().toISOString();meta={at:now,files:rows.length};
+function setStock(rows,o={}){ // toda importação substitui a base inteira
+  stock=rows;meta={at:o.at||new Date().toISOString(),src:o.src||'manual'};
   LS.set('cp_stock',stock);LS.set('cp_meta',meta);renderStock();if(order)run();
-  toast(`Base substituída: ${rows.length} lotes · filiais ${[...new Set(rows.map(r=>r.f))].sort().join(', ')}`)}
+  if(!o.silent)toast(`Base substituída: ${rows.length} lotes · filiais ${[...new Set(rows.map(r=>r.f))].sort().join(', ')}`);
+  else if(order)toast('Base atualizada do Qubex — conferência recalculada')}
+
+/* ---------- BASE AUTOMÁTICA (Apps Script alimentado pelo robô do Tampermonkey) ---------- */
+let auto=LS.get('cp_auto',{url:'',key:''}),autoInfo={chk:null,err:'',robErr:''};
+const STALE_MIN=15;
+const horario=d=>{const m=d.getHours()*60+d.getMinutes();return d.getDay()>=1&&d.getDay()<=6&&m>=8*60&&m<=19*60+STALE_MIN};
+async function autoFetch(){
+  if(!auto.url||!auto.key)return renderAuto();
+  try{const r=await fetch(`${auto.url}?key=${encodeURIComponent(auto.key)}&t=${Date.now()}`,{cache:'no-store'});
+    const j=await r.json();autoInfo.chk=new Date();
+    if(!j.ok)throw new Error(j.erro||'resposta inválida');
+    autoInfo.err='';autoInfo.robErr=j.ultimoErro?String(j.ultimoErro):'';
+    if(j.at&&j.rows&&j.rows.length&&(meta.src!=='auto'||j.at!==meta.at)){
+      setStock(j.rows.map(x=>({f:padF(x[0]),cod:String(x[1]).trim().toUpperCase(),desc:String(x[2]),arm:String(x[3]),lote:String(x[4]),end:String(x[5]),disp:num(x[6])})),{at:j.at,src:'auto',silent:true})}
+  }catch(e){autoInfo.chk=new Date();autoInfo.err=e.message||String(e)}
+  renderAuto();renderPill()}
+function renderAuto(){
+  const t=d=>d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  $('#autoSt').innerHTML=!auto.url?'Desconectada. Usando importação manual.':
+    autoInfo.err?`<span style="color:var(--bad)">Erro ao ler a base: ${esc(autoInfo.err)}</span>`:
+    `Conectada${autoInfo.chk?` · verificado às ${t(autoInfo.chk)}`:''}${meta.src==='auto'?` · base do Qubex de ${t(new Date(meta.at))}`:''}${autoInfo.robErr?`<br><span style="color:var(--warn)">Robô: ${esc(autoInfo.robErr)}</span>`:''}`;
+  if(!auto.url)$('#autoCfg').open=true}
+let autoTimer=null;
+function autoStart(){clearInterval(autoTimer);$('#autoUrl').value=auto.url||'';$('#autoKey').value=auto.key||'';if(auto.url){autoFetch();autoTimer=setInterval(autoFetch,120000)}else renderAuto()}
+$('#autoOn').onclick=()=>{const url=$('#autoUrl').value.trim(),key=$('#autoKey').value.trim();
+  if(!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)||!key){toast('Informe a URL do App da Web (script.google.com) e a chave');return}
+  auto={url,key};LS.set('cp_auto',auto);$('#autoCfg').open=false;toast('Conectando à base automática…');autoStart()};
+$('#autoOff').onclick=()=>{auto={url:'',key:''};LS.set('cp_auto',auto);autoInfo={chk:null,err:'',robErr:''};autoStart();renderStock();toast('Base automática desconectada')};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&auto.url)autoFetch()});
 async function readExcel(files){
   try{let all=[];for(const f of files){const buf=new Uint8Array(await f.arrayBuffer());
       const bin=(buf[0]===0xD0&&buf[1]===0xCF)||(buf[0]===0x50&&buf[1]===0x4B);
@@ -164,10 +202,15 @@ function renderStock(){
   const fs=[...new Set(stock.map(r=>r.f))].sort();
   const opts=fs.length?fs:Object.keys(DEF_NAMES).sort();if(!opts.includes(prio))prio=opts[0];
   $('#prio').innerHTML=opts.map(f=>`<option value="${esc(f)}"${f===prio?' selected':''}>${esc(fname(f))}</option>`).join('');
-  const at=meta.at?new Date(meta.at):null;
-  $('#basePill').textContent=stock.length?`Base: ${stock.length} lotes · ${at.toLocaleDateString('pt-BR')} ${at.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`:'Base: vazia';
+  renderPill();
   $('#stockInfo').innerHTML=fs.length?`<table class="ftab">${fs.map(f=>`<tr><td>${esc(f)}</td><td><input type="text" data-name="${esc(f)}" value="${esc(names[f]||'')}" aria-label="Nome da filial ${esc(f)}"></td><td class="n">${stock.filter(r=>r.f===f&&r.disp>0).length} lotes</td></tr>`).join('')}</table>`:'<p class="note">Nenhum estoque carregado.</p>';
   document.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>{names[i.dataset.name]=i.value.trim();LS.set('cp_names',names);renderStock();if(order)render()})}
+function renderPill(){
+  const at=meta.at?new Date(meta.at):null,pill=$('#basePill');
+  const age=at?(Date.now()-at)/60000:0,stale=meta.src==='auto'&&age>STALE_MIN&&horario(new Date());
+  pill.className='pill'+(meta.src==='auto'?(stale?' stale':' live'):'');
+  pill.textContent=!stock.length?'Base: vazia':`${meta.src==='auto'?'Base automática':'Base manual'}: ${stock.length} lotes · ${at.toLocaleDateString('pt-BR')} ${at.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}${stale?` · DESATUALIZADA há ${Math.round(age)} min`:''}`;
+  pill.title=stale?'O robô não envia há mais de 15 minutos. Verifique o PC com o Qubex aberto.':''}
 
 /* ---------- PDF ---------- */
 pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -332,6 +375,6 @@ $('#btnManual').onclick=()=>{const items=$('#manual').value.split(/\r?\n/).map((
 const setOnly=v=>{only=v;LS.set('cp_only',v);$('#only').setAttribute('aria-pressed',v);if(order)run()};
 $('#only').setAttribute('aria-pressed',only);$('#only').onclick=()=>setOnly(!only);
 $('#prio').onchange=e=>{prio=e.target.value;LS.set('cp_prio',prio);if(order)run()};
-renderStock();
+renderStock();autoStart();setInterval(renderPill,60000);
 }
 </script></body></html>
