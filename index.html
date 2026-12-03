@@ -593,7 +593,14 @@ const ETQ_FAM={
   E24:{produto:'CABO HEPR FLEX 0,6/1KV',comp:'Cobre/ EPR / ST2',norma:'NBR 7286'},
   H04:{produto:'Cabo de Cobre Nu TMD 7 FIOS',comp:'Cobre',norma:'NBR 6524'}
 };
-const ETQ_END=['Rua Aleixo de Abre, 152 - IMBIRIBEIRA - RECIFE - PE','CNPJ: 38.347.078/0002-30 - IE: 1069933-30'];
+// endereço do rodapé conforme a filial do pedido (código no cabeçalho do PDF)
+const ETQ_END={
+  '0114':['R RICARDO CAVATTON, 251 - LAPA - SP','CNPJ: 17.909.657/0014-93 - IE: 135325398116'],
+  '0116':['R MARIA BARBOSA DOS SANTOS, 12 - VL. ANTARTICA - PRAIA GRANDE - SP','CNPJ: 17.909.657/0016-55 - IE: 157089456112'],
+  '0109':['R CARLOS EUGENIO DE SIQUEIRA SALERNO, 65 - PQ. CAMPOLIM - SOROCABA - SP','CNPJ: 17.909.657/0009-26 - IE: 798745247116'],
+  '0302':['Rua Aleixo de Abre, 152 - IMBIRIBEIRA - RECIFE - PE','CNPJ: 38.347.078/0002-30 - IE: 1069933-30']
+};
+const etqEnd=()=>ETQ_END[(etqOrder&&etqOrder.fil)||''];
 const ETQ_COR={PT:'PRETO',AZCL:'AZUL CLARO',AZES:'AZUL ESCURO',AZ:'AZUL',VD:'VERDE',VM:'VERMELHO',BR:'BRANCO',AM:'AMARELO',CZ:'CINZA',MR:'MARROM','VD/AM':'VERDE/AMARELO',LR:'LARANJA',RX:'ROXO'};
 let etqOrder=null,etqRows=[],etqSel=0;
 const etqCor=(cod,desc)=>{const m=cod.match(/^[A-Z]\d{7}([A-Z/]+?)(RL)?$/);return(m&&ETQ_COR[m[1]])||((desc||'').match(/\b(PRETO|AZUL CLARO|AZUL ESCURO|AZUL|VERDE|VERMELHO|BRANCO|AMARELO|CINZA|MARROM)\b/i)||['—'])[0].toUpperCase()};
@@ -621,7 +628,7 @@ function etqLoad(){
   etqRows=(etqOrder?etqOrder.items:[]).map(it=>{const c=etqClassify(it),fam=ETQ_FAM[cleanCode(it.cod).slice(0,3)];
     return{it,...c,fam,cor:etqCor(cleanCode(it.cod),it.desc),secao:etqSecao(it.desc),qtd:ETQ_QTD[c.tipo]*c.nP,on:ETQ_QTD[c.tipo]>0}});
   etqSel=Math.max(0,etqRows.findIndex(r=>r.qtd>0));etqRender()}
-function etqErr(r){if(r.tipo==='padrao'||!r.qtd)return'';if(!r.fam)return`Família ${cleanCode(r.it.cod).slice(0,3)} sem textos fixos cadastrados`;if(!r.kgm)return'Sem peso cadastrado (kg/m)';if(!r.it.lote)return'Lote não encontrado no PDF';return''}
+function etqErr(r){if(r.tipo==='padrao'||!r.qtd)return'';if(!etqEnd())return etqOrder&&etqOrder.fil?`Endereço da filial ${etqOrder.fil} não cadastrado`:'Filial não identificada no PDF (use a consulta SC6)';if(!r.fam)return`Família ${cleanCode(r.it.cod).slice(0,3)} sem textos fixos cadastrados`;if(!r.kgm)return'Sem peso cadastrado (kg/m)';if(!r.it.lote)return'Lote não encontrado no PDF';return''}
 function etqLabel(r){const f=r.fam||{},o=etqOrder||{},it=r.it;
   const cli=lblClean(o.cli||''),cs=cli.length<=18?7:cli.length<=24?5.8:cli.length<=30?4.9:cli.length<=38?4.2:cli.length<=48?3.6:3.2;
   const dt=new Date().toLocaleDateString('pt-BR');   // data da impressão
@@ -635,10 +642,10 @@ function etqLabel(r){const f=r.fam||{},o=etqOrder||{},it=r.it;
   <div class="pl-comp">Comprimento: ${fmt(r.meters)} M</div>
   <div class="pl-s">${r.tipo==='bobina'?`Bobina: ${esc(r.bob)}`:'Rolo'} &nbsp;·&nbsp; Peso líq.: ${fmtKg(r.net)} &nbsp;·&nbsp; Bruto: ${fmtKg(r.gross)}</div>
   <div class="pl-lote">Lote: ${esc(it.lote||'—')} &nbsp; DATA: ${esc(dt)}</div>
-  <div class="pl-end">${ETQ_END.map(esc).join('<br>')}</div></div>`}
+  ${(()=>{const e=etqEnd()||['',''],mx=Math.max(...e.map(x=>x.length));return `<div class="pl-end" style="font-size:${mx>56?2.6:2.9}mm">${e.map(esc).join('<br>')}</div>`})()}</div>`}
 function etqRender(){
   const tb=$('#etqTab tbody'),o=etqOrder;
-  $('#etqDoc').textContent=o?`${o.tipo||'Documento'} ${o.num||''} · ${o.cli||''}`:'';
+  $('#etqDoc').textContent=o?`${o.tipo||'Documento'} ${o.num||''} · ${o.cli||''}${o.fil?` · filial ${fname(o.fil)}`:''}`:'';
   if(!etqRows.length){tb.innerHTML='<tr><td colspan="10" class="sub" style="text-align:center;padding:24px">Carregue o PDF do pedido (consulta SC6) para gerar as etiquetas.</td></tr>';$('#etqPrev').innerHTML='';$('#etqTotal').textContent='0';return}
   tb.innerHTML=etqRows.map((r,i)=>{const e=etqErr(r);return `<tr class="${i===etqSel?'sel':''}" data-i="${i}">
     <td data-l=""><input type="checkbox" data-on="${i}" ${r.on&&!e&&r.qtd?'checked':''} ${!r.qtd||e?'disabled':''} aria-label="Imprimir item ${esc(r.it.item)}"></td>
