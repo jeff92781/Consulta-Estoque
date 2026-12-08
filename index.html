@@ -312,7 +312,7 @@ function linesFromItems(items){const rows=[];
 const Q='(\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:,\\d+)?)',NCM='(\\d{4}\\.?\\d{2}\\.?\\d{2})',COD='([A-Z0-9][A-Z0-9.\\-]{4,19})';
 const RXA=new RegExp(`(?:^|\\s)(\\d{1,3})\\s+${COD}\\s+(.+?)\\s+${NCM}\\s+([A-Z]{2,3})\\s+${Q}\\s`);
 const RXB=new RegExp(`^(\\d{1,3})\\s+${COD}\\s+(.+?)\\s+${NCM}\\s+${Q}\\s+([A-Z]{2,3})\\b`);
-const RXC=new RegExp(`^(\\d{1,3})\\s+${COD}\\s+-\\s+(.+?)\\s+(\\d+)\\s+([A-Z]{1,3})\\s+${Q}\\s+${Q}\\s+\\d{2}\\/\\d{2}\\/\\d{4}(.*)$`);
+const RXC=new RegExp(`^(\\d{1,3})\\s+${COD}\\s+-\\s+(.+?)\\s+(\\d+)(?:\\s+([A-Z]{1,3}))?\\s+${Q}\\s+${Q}\\s+\\d{2}\\/\\d{2}\\/\\d{4}(.*)$`);
 function lances(desc,qty){const m=desc.match(/LANCE\s*\(([^)]*)\)/i);if(!m)return null;const p=[];
   for(const g of m[1].matchAll(/(\d+)\s*x\s*[A-Z]*\s*(\d+(?:[.,]\d+)?)/gi)){const n=+g[1],c=num(g[2]);for(let i=0;i<n;i++)p.push(c)}
   const tot=p.reduce((a,b)=>a+b,0);return p.length&&Math.abs(tot-qty)<0.01?p:null}
@@ -332,7 +332,7 @@ function parseOrder(L){
       let pcs=n>0?Array(n).fill(tam):null;
       if(n>0&&saldo>0&&saldo<n*tam-1e-9){qty=saldo;const k=saldo/tam;pcs=Math.abs(k-Math.round(k))<1e-9&&k>=1?Array(Math.round(k)).fill(tam):[saldo]}
       const sit=(m[8].match(/(Faturado|n[ãa]o faturado|Liberado|Bloqueado|Aberto|Pendente|Parcial|Reservado)\w*/i)||[''])[0];
-      items.push({item:m[1],cod:m[2].toUpperCase(),desc,um:'MT',qty,saldo,lote,pieces:pcs,roll:/^R/.test(m[5])||/^R\d+$/i.test(lote),bb:m[5]==='BB',
+      items.push({item:m[1],cod:m[2].toUpperCase(),desc,um:'MT',qty,saldo,lote,pieces:pcs,roll:/^R/.test(m[5]||'')||/^R\d+$/i.test(lote),bb:m[5]==='BB',
         obs:[n>0?`lance ${n}×${fmt(tam)}`:'',saldo?`saldo ${fmt(saldo)}`:'',lote?`lote ${lote}`:'',sit].filter(Boolean).join(' · ')});tipo='Consulta de pedido de venda';continue}
     if(m=l.match(RXB)){const qty=num(m[5]);items.push({item:m[1],cod:m[2].toUpperCase(),desc:m[3],um:m[6],qty,pieces:lances(m[3],qty),roll:isRoll(m[3]),bb:isBB(m[3])});tipo=tipo||'Orçamento';continue}
     if(m=l.match(RXA)){const qty=num(m[6]);items.push({item:m[1],cod:m[2].toUpperCase(),desc:m[3],um:m[5],qty,pieces:lances(m[3],qty),roll:isRoll(m[3]),bb:isBB(m[3])});tipo=tipo||'Pedido interno'}}
@@ -538,7 +538,7 @@ function pvInfo(row){const c=cleanCode(row.code),b=baseCode(c),manual=num(row.kg
   let special=SPECIAL[b]||null,specialKey=b;const unit=String(row.unit||'').toUpperCase();const canRoll=!unit||unit==='RL'||/\b100\b/.test(row.descPdf||'');
   if(!special&&inf&&SPECIAL[inf.code]&&PV_CFG.inferByDesc&&canRoll){special=SPECIAL[inf.code];specialKey=inf.code}
   return{code:c,base:b,desc,kgm,special,specialKey,source,inferredCode:inf?inf.code:null}}
-function pvFromOrder(){pvRows=(pvOrder?pvOrder.items:[]).map(it=>({item:it.item||'',code:cleanCode(it.cod),qty:Number(it.qty)||0,descPdf:(it.desc||'').replace(/\s*LANCE\s*\(.*?\)/i,'').trim(),unit:it.roll?'RL':(it.um||''),kgmManual:''}));pvRender();pvCalc();lblPrefill()}
+function pvFromOrder(){pvRows=(pvOrder?pvOrder.items:[]).map(it=>({item:it.item||'',code:cleanCode(it.cod),qty:Number(it.qty)||0,pc:etqPieces(it),descPdf:(it.desc||'').replace(/\s*LANCE\s*\(.*?\)/i,'').trim(),unit:it.roll?'RL':(it.um||''),kgmManual:''}));pvRender();pvCalc();lblPrefill()}
 function pvRender(){
   const tb=$('#pvItems tbody');
   if(!pvRows.length){tb.innerHTML='<tr><td colspan="6" class="sub" style="text-align:center;padding:24px">Carregue o PDF do pedido para calcular peso e volume.</td></tr>';return}
@@ -559,7 +559,10 @@ function pvCalc(){
   for(const row of pvRows){const info=pvInfo(row),meters=Number(row.qty)||0;if(!meters)continue;const weight=meters*info.kgm;net+=weight;if(!info.kgm)unknowns++;
     if(info.special){const rolls=Math.ceil(meters/100),key=info.specialKey||info.base;if(!groups[key])groups[key]={codes:new Set(),desc:info.desc,meters:0,rolls:0,weight:0,special:info.special,source:info.source};const g=groups[key];g.codes.add(info.code);g.meters+=meters;g.rolls+=rolls;g.weight+=weight;continue}
     if(!info.kgm){details.push({code:info.code,desc:info.desc||row.descPdf||'Código não encontrado',qty:meters,weight:0,alloc:'Sem peso cadastrado',volumes:0,note:'Preencha kg/m manual.'});continue}
-    let rem=weight,allocs=[],v=0;while(rem>0){const piece=rem>1200?1200:rem,rule=bobbinForWeight(piece);addPack(packSummary,rule.name,1,rule.tare,cubageFor(rule.name,sackM3,palletM3));allocs.push(`${rule.name} (${fmtKg(piece)})`);v++;rem-=piece}
+    // mesma lógica das etiquetas: metragem = saldo; cada lance é uma peça/volume próprio ("4 BB 65" = 4 volumes de 65 m)
+    const pc=row.pc&&row.pc.nP>1&&Math.abs(row.pc.nP*row.pc.pieceM-meters)<0.01?row.pc:{nP:1,pieceM:meters};
+    let allocs=[],v=0;for(let k=0;k<pc.nP;k++){let rem=pc.pieceM*info.kgm;while(rem>0){const piece=rem>1200?1200:rem,rule=bobbinForWeight(piece);addPack(packSummary,rule.name,1,rule.tare,cubageFor(rule.name,sackM3,palletM3));allocs.push(`${rule.name} (${fmtKg(piece)})`);v++;rem-=piece}}
+    if(pc.nP>1){const g={};allocs.forEach(a=>g[a]=(g[a]||0)+1);allocs=Object.entries(g).map(([a,n])=>n>1?`${n}× ${a}`:a)}
     vols+=v;details.push({code:info.code,desc:info.desc,qty:meters,weight,alloc:allocs.join(' + '),volumes:v,note:info.source})}
   for(const[key,g]of Object.entries(groups)){
     if(g.rolls<=50){const bags=Math.ceil(g.rolls/g.special.bag),label=`Saco (${g.special.bag} rolos/saco)`;addPack(packSummary,label,bags,0,sackM3);vols+=bags;details.push({code:key,desc:g.desc,qty:g.meters,weight:g.weight,alloc:`${bags} saco(s), ${g.rolls} rolos`,volumes:bags,note:`Códigos: ${[...g.codes].join(', ')}. ${g.source}`})}
