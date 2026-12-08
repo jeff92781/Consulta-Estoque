@@ -340,11 +340,15 @@ function parseOrder(L){
   const hci=L.findIndex(l=>/^(\d{4})\s+(\d{6})\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/.test(l));
   const hc=hci>=0?L[hci].match(/^(\d{4})\s+(\d{6})\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/):null;
   if(hc){const nx=(L[hci+1]||'').match(/^(.+?)\s+-\s+\d{6}-\d{2}\b/);if(nx)hc[3]=hc[3]+' '+nx[1]}  // nome do cliente quebrado em 2 linhas
+  if(hc)hc[3]=hc[3].replace(/\s+[PT]\s*-\s*(Parcial|Total)\b/i,'').replace(/\s+/g,' ').trim();   // coluna Faturamento (P - Parcial / T - Total) não faz parte do nome
+  // código do cliente (ex.: 000001-09) — usado para identificar transferência entre CDs da Cobreflex
+  const cc=(hci>=0?L.slice(hci,hci+4).join(' ').match(/\b(\d{6})\s*-\s*(\d{2})\b/):null)||L.join('\n').match(/^(\d{6})[\/-](\d{2})\s/m);
   const fi=L.findIndex(l=>/\bFILIAL$/.test(l));
   items.sort((a,b)=>(parseInt(a.item,10)||0)-(parseInt(b.item,10)||0));
   return{tipo,items,num:hc?hc[2]:g(/N[úu]mero:\s*(\S+)/i)||g(/OR[ÇC]AMENTO\s+(\d+)/i),
     em:hc?hc[4]:g(/Emiss[ãa]o:?\s*(\d{2}\/\d{2}\/\d{4})/i),
     cli:hc?hc[3]:g(/^\d{4,}\/\d{2}\s+(.+?)\s+\d{11,14}\b/)||g(/^\d{4,}-\d{2}\s*:\s*(.+?)\s+\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/),
+    cliCod:cc?cc[1]+'-'+cc[2]:'',
     fil:hc?hc[1]:(fi>=0&&/^\d{4}$/.test(L[fi+1]||'')?L[fi+1]:'')}}
 window.__parseOrder=parseOrder;
 async function readPdf(file){
@@ -591,6 +595,8 @@ $('#pvClear').onclick=()=>{pvRows=[];pvLast=null;pvOrder=null;pvRender();pvCalc(
 
 /* ================= ETIQUETAS DE VOLUME · ARGOX 100×100 ================= */
 // Mesmo layout da macro ModEtiquetas: CLIENTE / NF: 00000 / 01/NN. Impressão pelo driver da Argox (modo "EXCEL" da macro).
+// pedidos da própria Cobreflex (transferência entre CDs): nome do CD na etiqueta, pelo código do cliente
+const CLI_CD={'000001-09':'CD SOROCABA','000001-16':'CD PRAIA GRANDE','000001-14':'CD LAPA','000001-01':'MATRIZ JANDIRA'};
 const lblClean=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
 const lblCliSize=t=>t.length<=14?11:t.length<=22?8.5:t.length<=32?6.5:5;   // mm: fonte reduz se o nome for longo
 function lblHtml(cli,nf,i,tot){const w=Math.max(2,String(tot).length);const pad=n=>String(n).padStart(w,'0');
@@ -682,7 +688,7 @@ function etqLoad(){
   etqSel=Math.max(0,etqRows.findIndex(r=>r.qtd>0));etqRender()}
 function etqErr(r){if(r.tipo==='padrao'||!r.qtd)return'';if(!etqEnd())return etqOrder&&etqOrder.fil?`Endereço da filial ${etqOrder.fil} não cadastrado`:'Filial não identificada no PDF (use a consulta SC6)';if(!r.fam)return`Família ${cleanCode(r.it.cod).slice(0,3)} sem textos fixos cadastrados`;if(!r.kgm)return'Sem peso cadastrado (kg/m)';if(!r.it.lote&&!(etqOrder&&etqOrder.fil==='0302'))return'Lote não encontrado no PDF';return''}
 function etqLabel(r){const f=r.fam||{},o=etqOrder||{},it=r.it;
-  const cli=lblClean(o.cli||''),cs=cli.length<=18?7:cli.length<=24?5.8:cli.length<=30?4.9:cli.length<=38?4.2:cli.length<=48?3.6:3.2;
+  const cli=lblClean(CLI_CD[o.cliCod]||o.cli||''),cs=cli.length<=18?7:cli.length<=24?5.8:cli.length<=30?4.9:cli.length<=38?4.2:cli.length<=48?3.6:3.2;
   const dt=new Date().toLocaleDateString('pt-BR');   // data da impressão
   return `<div class="plbl">
   <div class="pl-top"><img src="${ETQ_IMG.logo}" alt="Cobreflex" class="pl-logo">${f.selo?`<img src="${ETQ_IMG[f.selo]}" alt="Selo INMETRO" class="pl-selo">`:''}</div>
