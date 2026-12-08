@@ -295,7 +295,7 @@ function renderStock(){
   const opts=fs.length?fs:Object.keys(DEF_NAMES).sort();if(!opts.includes(prio))prio=opts[0];
   $('#prio').innerHTML=opts.map(f=>`<option value="${esc(f)}"${f===prio?' selected':''}>${esc(fname(f))}</option>`).join('');
   renderPill();
-  $('#stockInfo').innerHTML=fs.length?`<table class="ftab">${fs.map(f=>`<tr><td>${esc(f)}</td><td><input type="text" data-name="${esc(f)}" value="${esc(names[f]||'')}" aria-label="Nome da filial ${esc(f)}"></td><td class="n">${stock.filter(r=>r.f===f&&r.disp>0).length} lotes</td></tr>`).join('')}</table>`:'<p class="note">Nenhum estoque carregado.</p>';
+  $('#stockInfo').innerHTML=fs.length?`<table class="ftab">${fs.map(f=>`<tr><td>${esc(f)}</td><td><input type="text" data-name="${esc(f)}" value="${esc(names[f]||'')}" aria-label="Nome da filial ${esc(f)}"></td><td class="n" title="${stock.filter(r=>r.f===f).length} lotes no Qubex · ${stock.filter(r=>r.f===f&&!(r.disp>0)).length} com disponível 0 (empenhados)">${stock.filter(r=>r.f===f&&r.disp>0).length} lotes${stock.some(r=>r.f===f&&!(r.disp>0))?`<br><span class="sub" style="font-size:11px">+${stock.filter(r=>r.f===f&&!(r.disp>0)).length} empenhados</span>`:''}</td></tr>`).join('')}</table>`:'<p class="note">Nenhum estoque carregado.</p>';
   document.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>{names[i.dataset.name]=i.value.trim();LS.set('cp_names',names);renderStock();if(order)render()})}
 function renderPill(){
   const at=meta.at?new Date(meta.at):null,pill=$('#basePill');
@@ -327,9 +327,12 @@ function parseOrder(L){
       for(let j=i+1;j<=i+3&&j<L.length;j++){const t=L[j];if(RXC.test(t)||/TOTAL/i.test(t)||/^\d{4}\s+\d{6}/.test(t)||/^©|^https?:/i.test(t))break;
         if(/^[A-Z0-9][A-Z0-9.\-\/]*$/i.test(t)&&/\d/.test(t)&&!/MM2?$/i.test(t)){lote=t;break}
         if(j===i+1)desc+=' '+t}
-      const qty=n>0?n*tam:(saldo||tam);   // Total/Parcial 0 = pedido sem lance definido: vale o saldo
+      let qty=n>0?n*tam:(saldo||tam);   // Total/Parcial 0 = pedido sem lance definido: vale o saldo
+      // saldo menor que lance × qtd (lote quebrado / parcial): vale o saldo. Múltiplo do lance → N peças do lance; senão → 1 peça com o saldo
+      let pcs=n>0?Array(n).fill(tam):null;
+      if(n>0&&saldo>0&&saldo<n*tam-1e-9){qty=saldo;const k=saldo/tam;pcs=Math.abs(k-Math.round(k))<1e-9&&k>=1?Array(Math.round(k)).fill(tam):[saldo]}
       const sit=(m[8].match(/(Faturado|n[ãa]o faturado|Liberado|Bloqueado|Aberto|Pendente|Parcial|Reservado)\w*/i)||[''])[0];
-      items.push({item:m[1],cod:m[2].toUpperCase(),desc,um:'MT',qty,saldo,lote,pieces:n>0?Array(n).fill(tam):null,roll:/^R/.test(m[5])||/^R\d+$/i.test(lote),bb:m[5]==='BB',
+      items.push({item:m[1],cod:m[2].toUpperCase(),desc,um:'MT',qty,saldo,lote,pieces:pcs,roll:/^R/.test(m[5])||/^R\d+$/i.test(lote),bb:m[5]==='BB',
         obs:[n>0?`lance ${n}×${fmt(tam)}`:'',saldo?`saldo ${fmt(saldo)}`:'',lote?`lote ${lote}`:'',sit].filter(Boolean).join(' · ')});tipo='Consulta de pedido de venda';continue}
     if(m=l.match(RXB)){const qty=num(m[5]);items.push({item:m[1],cod:m[2].toUpperCase(),desc:m[3],um:m[6],qty,pieces:lances(m[3],qty),roll:isRoll(m[3]),bb:isBB(m[3])});tipo=tipo||'Orçamento';continue}
     if(m=l.match(RXA)){const qty=num(m[6]);items.push({item:m[1],cod:m[2].toUpperCase(),desc:m[3],um:m[5],qty,pieces:lances(m[3],qty),roll:isRoll(m[3]),bb:isBB(m[3])});tipo=tipo||'Pedido interno'}}
@@ -419,6 +422,13 @@ function run(){
 
 /* ---------- TELA ---------- */
 const ST={ok:['Atende na prioritária','s-ok'],tr:['Transferir','s-tr'],mx:['Misto','s-mx'],pa:['Parcial','s-pa'],no:['Sem lote','s-no']};
+// item sem atendimento porque os lotes que serviriam foram usados por outros itens DESTE pedido
+function concNote(r,R){if(!r.left||!r.left.length)return'';const need=Math.min(...r.left),fil=only?[prio]:null;
+  const big=r.lots.filter(l=>l.disp>=need&&(!fil||fil.includes(l.f)));if(!big.length)return'';
+  const usos=[];R.forEach(o=>{if(o===r)return;o.al.forEach(a=>{if(big.includes(a.l))usos.push({it:o.item,l:a.l,q:a.q})})});if(!usos.length)return'';
+  const its=[...new Set(usos.map(u=>u.it))].sort((a,b)=>a-b),lots=[...new Set(usos.map(u=>u.l))];
+  const tot=big.reduce((s,l)=>s+l.disp,0),pc=r.lots.filter(l=>l.disp<need&&(!fil||fil.includes(l.f))).reduce((s,l)=>s+l.disp,0);
+  return `<div class="sub" style="margin-top:6px;color:var(--warn,#f0a83a)">Estoque disputado no próprio pedido: os lotes ≥ ${fmt(need)} m ${fil?'na '+esc(fname(prio)):''} (${lots.map(l=>fmt(l.disp)).join(' / ')} m = ${fmt(tot)} m) foram usados pelos itens ${its.join(', ')}. Os demais ${fmt(pc)} m estão em lotes menores que ${fmt(need)} m.${only?' Desligue "Somente esta filial" para ver transferência.':''}</div>`}
 const stLbl=k=>only&&k==='ok'?['Atende na filial','s-ok']:only&&k==='no'?['Não atende na filial','s-no']:ST[k];
 // agrupa lances do mesmo lote: 150 × 100 m vira uma linha
 const grp=al=>{const m=new Map();al.forEach(a=>{const g=m.get(a.l)||{l:a.l,q:0,n:0,sz:new Set()};g.q+=a.q;g.n++;g.sz.add(a.q);m.set(a.l,g)});return[...m.values()]};
@@ -451,7 +461,7 @@ function render(){
     <td data-l="Código"><span class="cod">${esc(r.cod)}</span><div class="sub">${esc(r.desc||r.descE)}</div>${r.obs?`<div class="sub">${esc(r.obs)}</div>`:''}</td>
     <td class="n" data-l="Qtd">${fmt(r.qty)} ${esc(r.um)}${r.pieces.length>1?`<div class="sub">${r.pieces.length} ${r.roll?'rolos':'lances'}</div>`:''}</td>
     <td data-l="Status"><span class="st ${stLbl(r.st)[1]}">${stLbl(r.st)[0]}</span>${r.st==='tr'?`<div class="sub">de ${esc(fname(r.via))}</div>`:''}${r.left.length?`<div class="sub wrn">faltam ${fmt(r.left.reduce((a,b)=>a+b,0))} m${r.left.length>1?` (${r.left.length} lances)`:''}</div>`:''}</td>
-    <td data-l="Atendimento">${r.al.length?alloc(r.al,r.roll):`<span class="sub">${r.big?`Maior lote: ${fmt(r.big.disp)} m em ${esc(fname(r.big.f))}${only&&r.big.f!==prio?' (fora da consulta)':''}`:'Código sem saldo em nenhuma filial'}</span>`}</td>
+    <td data-l="Atendimento">${r.al.length?alloc(r.al,r.roll):`<span class="sub">${r.big?`Maior lote: ${fmt(r.big.disp)} m em ${esc(fname(r.big.f))}${only&&r.big.f!==prio?' (fora da consulta)':''}`:'Código sem saldo em nenhuma filial'}</span>`}${concNote(r,R)}</td>
     <td data-l="Alertas">${r.urg?urgBox(r.urg,r.st!=='ok'):''}
       ${r.sim?`<div class="box sim"><span class="t">SIMILAR · ${esc(r.sim.cod)}</span>${esc(r.sim.desc)}${r.sim.down?'<br><b class="wrn">Atenção: pedido é ATOX e o similar não é — confirmar com o cliente.</b>':''}
         <div style="margin-top:6px"><span class="st ${ST[r.sim.st][1]}">${r.sim.st==='ok'?'Atende na prioritária':'Transferir de '+esc(fname(r.sim.via))}</span></div><div style="margin-top:6px">${alloc(r.sim.al,r.roll)}</div></div>
