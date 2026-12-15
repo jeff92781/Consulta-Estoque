@@ -336,6 +336,13 @@ function parseOrder(L){
         obs:[n>0?`lance ${n}×${fmt(tam)}`:'',saldo?`saldo ${fmt(saldo)}`:'',lote?`lote ${lote}`:'',sit].filter(Boolean).join(' · ')});tipo='Consulta de pedido de venda';continue}
     if(m=l.match(RXB)){const qty=num(m[5]);items.push({item:m[1],cod:m[2].toUpperCase(),desc:m[3],um:m[6],qty,pieces:lances(m[3],qty),roll:isRoll(m[3]),bb:isBB(m[3])});tipo=tipo||'Orçamento';continue}
     if(m=l.match(RXA)){const qty=num(m[6]);items.push({item:m[1],cod:m[2].toUpperCase(),desc:m[3],um:m[5],qty,pieces:lances(m[3],qty),roll:isRoll(m[3]),bb:isBB(m[3])});tipo=tipo||'Pedido interno'}}
+  // relatório "Saídas por item" (CD Recife): CÓDIGO  DESCRIÇÃO  QTDE — sem nº de item; "… PRETO 100 1.400" = 1.400 m em rolos de 100
+  if(!items.length&&L.some(l=>/Sa[íi]das por item/i.test(l))){let k=0;
+    for(const l of L){const m=l.match(/^([A-Z]\d{7}[A-Z]{0,5})\s+(.+?)\s+(\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/);if(!m)continue;
+      const qty=num(m[3]),desc=m[2],r100=/\s100$/.test(desc)&&qty%100===0;
+      items.push({item:String(++k).padStart(2,'0'),cod:m[1],desc:r100?desc.replace(/\s100$/,' (rolo 100 m)'):desc,um:'MT',qty,pieces:r100?Array(qty/100).fill(100):null,roll:r100,bb:false})}
+    const per=(L.find(l=>/Per[íi]odo:/i.test(l))||'').match(/Per[íi]odo:\s*(\S+\s+a\s+\S+)/i),cd=(L.find(l=>/Sa[íi]das por item/i.test(l))||'').match(/[–-]\s*(.+)$/);
+    return{tipo:'Saídas por item',items,num:per?per[1]:'',em:'',cli:cd?cd[1].trim():'',cliCod:'',fil:/recife|nexer/i.test(cd?cd[1]:'')?'0302':''}}
   const g=re=>{for(const l of L){const m=l.match(re);if(m)return m[1].trim()}return''};
   const hci=L.findIndex(l=>/^(\d{4})\s+(\d{6})\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/.test(l));
   const hc=hci>=0?L[hci].match(/^(\d{4})\s+(\d{6})\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/):null;
@@ -658,9 +665,9 @@ const ETQ_DESC={
   H0601095:'CABO COBRE NU TMD 95 MM2 CL‑3A NBR 6524 - 19 FIOS',
   H0601120:'CABO COBRE NU MEIO DURO 120MM2 CL3A - 37 FIOS'};
 const etqEnd=()=>ETQ_END[(etqOrder&&etqOrder.fil)||''];
-const ETQ_COR={PT:'PRETO',AZCL:'AZUL CLARO',AZES:'AZUL ESCURO',AZ:'AZUL',VD:'VERDE',VM:'VERMELHO',BR:'BRANCO',AM:'AMARELO',CZ:'CINZA',MR:'MARROM','VD/AM':'VERDE/AMARELO',LR:'LARANJA',RX:'ROXO'};
+const ETQ_COR={PT:'PRETO',AZCL:'AZUL',AZES:'AZUL ESCURO',AZ:'AZUL',VD:'VERDE',VM:'VERMELHO',BR:'BRANCO',AM:'AMARELO',CZ:'CINZA',MR:'MARROM','VD/AM':'VERDE/AMARELO',LR:'LARANJA',RX:'ROXO'};
 let etqOrder=null,etqRows=[],etqSel=0;
-const etqCor=(cod,desc)=>{const m=cod.match(/^[A-Z]\d{7}([A-Z/]+?)(RL)?$/);return(m&&ETQ_COR[m[1]])||((desc||'').match(/\b(PRETO|AZUL CLARO|AZUL ESCURO|AZUL|VERDE|VERMELHO|BRANCO|AMARELO|CINZA|MARROM)\b/i)||['—'])[0].toUpperCase()};
+const etqCor=(cod,desc)=>{const m=cod.match(/^[A-Z]\d{7}([A-Z/]+?)(RL)?$/);return(m&&ETQ_COR[m[1]])||((desc||'').match(/\b(PRETO|AZUL CLARO|AZUL ESCURO|AZUL|VERDE|VERMELHO|BRANCO|AMARELO|CINZA|MARROM)\b/i)||['—'])[0].toUpperCase().replace('AZUL CLARO','AZUL')};   // azul claro sai só como AZUL
 const etqSecao=desc=>{const m=String(desc||'').toUpperCase().replace(/²/g,'2').match(/(\d+)\s*X\s*(\d+(?:[.,]\d+)?)\s*MM/);return m?`${m[1]} x ${m[2].replace('.',',')} mm²`:''};
 // regra de quantidade: bobina = 3 · rolo = 1 · rolo 100 m padrão (B060/B010/B070, 1,5 a 6 mm²) = 0
 // lances: "2 BB 50" = 2 peças de 50 m → etiquetas por peça. Lance zerado = uma peça com o saldo.
