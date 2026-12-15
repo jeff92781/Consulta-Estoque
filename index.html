@@ -183,7 +183,7 @@ table.g.pvt{min-width:0;table-layout:auto}
     <details><summary>Digitar itens</summary><textarea id="manual" placeholder="CÓDIGO ; QUANTIDADE&#10;E1803016PT ; 15"></textarea><button class="btn sm" id="btnManual">Conferir</button></details>
   </div>
   <div class="sec sec-conf"><h3>REGRAS</h3>
-    <p class="note">1º lote com sobra na prioritária · 2º lote com sobra em outra filial (concentrando a origem) · 3º lote exato. Lote exato na prioritária gera alerta de repasse urgente. Sem atendimento na prioritária, busca código similar (E18↔E24, B06↔B07, E21↔E29) com mesmas vias, bitola e cor. A filial 0302 (Nexer) nunca é origem de transferência.</p>
+    <p class="note">1º lote com sobra na prioritária · 2º lote com sobra em outra filial (concentrando a origem) · 3º lote exato. Lote exato na prioritária gera alerta de repasse urgente. Sem atendimento na prioritária, busca código similar (E18↔E24, B06↔B07, B01↔B07, E21↔E29) com mesmas vias, bitola e cor. A filial 0302 (Nexer) nunca é origem de transferência.</p>
   </div>
 </aside>
 <main class="work">
@@ -226,7 +226,7 @@ const DEF_NAMES={'0101':'Jandira','0109':'Sorocaba','0114':'Lapa','0116':'Praia 
 // filiais que nunca servem de ORIGEM de transferência (longe demais). Elas podem pedir de nós, nunca o contrário.
 const NO_ORIGIN=['0302'];
 // famílias equivalentes: mesmo código de vias (2) + bitola (3) + cor
-const FAM_GROUPS=[['E18','E24'],['B06','B07'],['E21','E29']];
+const FAM_GROUPS=[['E18','E24'],['B06','B07'],['B01','B07'],['E21','E29']];   // um código pode estar em mais de um grupo (B07 ↔ B06 e B01)
 let stock=LS.get('cp_stock',[]),meta=LS.get('cp_meta',{}),names={...DEF_NAMES},prio=LS.get('cp_prio','0114');
 Object.entries(LS.get('cp_names',{})).forEach(([k,v])=>{if(v)names[k]=v});
 let order=null,pvOrder=null,lastRes=[],only=LS.get('cp_only',false); // order = conferência · pvOrder = peso e volume (independentes)
@@ -372,8 +372,8 @@ function tryFill(pieces,lots,strict){const pool=lots.map(l=>({l,rem:l._rem})),al
 const commit=al=>al.forEach(a=>a.l._rem-=a.q);
 const isExact=a=>Math.abs(a.l.disp-a.q)<1e-9;
 const RXF=/^([A-Z]\d{2})(\d{2})(\d{3})([A-Z]+)$/;
-function similars(cod){const m=cod.match(RXF);if(!m)return[];const g=FAM_GROUPS.find(x=>x.includes(m[1]));if(!g)return[];
-  return g.filter(f=>f!==m[1]).map(f=>f+m[2]+m[3]+m[4])}
+function similars(cod){const m=cod.match(RXF);if(!m)return[];const fams=[...new Set(FAM_GROUPS.filter(x=>x.includes(m[1])).flat())].filter(f=>f!==m[1]);
+  return fams.map(f=>f+m[2]+m[3]+m[4])}
 const atox=d=>/ATOX/i.test(d||'');
 function run(){
   if(!order)return;const fs=[...new Set(stock.map(r=>r.f))].sort();const others=only?[]:fs.filter(f=>f!==prio&&!NO_ORIGIN.includes(f)); // modo "somente esta filial": sem transferência
