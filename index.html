@@ -325,6 +325,7 @@ function parseOrder(L){
     if(m=l.match(RXC)){const n=+m[4],tam=num(m[6]),saldo=num(m[7]);let desc=m[3],lote='';
       // linhas seguintes: continuação da descrição e o lote (token único com número, ex.: R100 ou 263081158)
       for(let j=i+1;j<=i+3&&j<L.length;j++){const t=L[j];if(RXC.test(t)||/TOTAL/i.test(t)||/^\d{4}\s+\d{6}/.test(t)||/^©|^https?:/i.test(t))break;
+        if(/^(S\s*\/\s*L|SEM\s+LOTE)$/i.test(t)){lote='S/L';break}   // S/L = sem lote: material existe, etiqueta sai com S/L
         if(/^[A-Z0-9][A-Z0-9.\-\/]*$/i.test(t)&&/\d/.test(t)&&!/MM2?$/i.test(t)){lote=t;break}
         if(j===i+1)desc+=' '+t}
       let qty=n>0?n*tam:(saldo||tam);   // Total/Parcial 0 = pedido sem lance definido: vale o saldo
