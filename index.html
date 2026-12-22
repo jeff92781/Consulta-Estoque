@@ -359,10 +359,42 @@ function parseOrder(L){
     cliCod:cc?cc[1]+'-'+cc[2]:'',
     fil:hc?hc[1]:(fi>=0&&/^\d{4}$/.test(L[fi+1]||'')?L[fi+1]:'')}}
 window.__parseOrder=parseOrder;
+/* ---------- OCR (PDF em imagem) — tesseract.js carregado só quando precisa ---------- */
+const TESS_V='5.1.1',TESS_CDN='https://cdn.jsdelivr.net/npm/';
+function loadScript(src){return new Promise((ok,f)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>f(new Error('não carregou o OCR (sem internet?)'));document.head.appendChild(s)})}
+async function ocrPdf(doc){
+  if(!window.Tesseract){toast('PDF em imagem — lendo por OCR, aguarde…');await loadScript(TESS_CDN+'tesseract.js@'+TESS_V+'/dist/tesseract.min.js')}
+  const w=await Tesseract.createWorker('por',1,{workerPath:TESS_CDN+'tesseract.js@'+TESS_V+'/dist/worker.min.js',corePath:TESS_CDN+'tesseract.js-core@'+TESS_V,langPath:TESS_CDN+'@tesseract.js-data/por@1.0.0/4.0.0_best_int'});
+  await w.setParameters({preserve_interword_spaces:'1'});let raw=[];
+  try{for(let p=1;p<=doc.numPages;p++){const pg=await doc.getPage(p),vp=pg.getViewport({scale:4}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;
+      await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;const r=await w.recognize(cv);raw=raw.concat(r.data.text.split('\n'))}}
+  finally{await w.terminate()}
+  // correções típicas de OCR: item "o1" → 01, código "BO6O1004" → B0601004, "MM?2" → MM2
+  let L=raw.map(l=>l.replace(/\s+/g,' ').trim()).filter(Boolean).map(l=>l.replace(/^[oO](\d)\b/,'0$1').replace(/MM[?º°Z]?2\b/g,'MM2')
+    .replace(/\b([A-Z])([0-9OIl]{7})([A-Z]{0,5})\b/g,(m,a,d,b)=>a+d.replace(/O/g,'0').replace(/[Il]/g,'1')+b));
+  // nº do item mal lido ("os5", "O1", "l2"): usa os dígitos do token, ou o anterior + 1
+  let last=0;L=L.map(l=>{const m=l.match(/^(\S{1,4})\s+([A-Z]\d{7}[A-Z]{0,5})\s/);if(!m)return l;
+    let d=(m[1].replace(/[oO]/g,'0').replace(/[Il|]/g,'1').match(/\d{1,3}/)||[''])[0];d=d?parseInt(d.slice(-2),10):last+1;if(!(d>last))d=last+1;last=d;
+    return String(d).padStart(2,'0')+l.slice(m[1].length)});
+  // descrição quebrada ("LANCE (1 x" / "BB 300)"): junta a continuação antes do CFOP
+  const out=[];for(let i=0;i<L.length;i++){const l=L[i],nx=L[i+1]||'';
+    if(/^\d{2}\s+[A-Z]\d{7}/.test(l)&&nx&&!/^\d{2}\s+[A-Z]\d{7}/.test(nx)&&nx.length<45&&/[()]|LANCE|BB|RL/i.test(nx)&&/\s\d{4}\s+\d{3}\s+\d{4}\.?\d{2}\.?\d{2}\s/.test(l)){
+      out.push(l.replace(/(\s\d{4}\s+\d{3}\s+\d{4}\.?\d{2}\.?\d{2}\s)/,' '+nx+'$1'));i++}else out.push(l)}
+  return{L:out}}
+// confere a quantidade lida pelo OCR: qtd × valor unitário deve dar o total da linha
+function ocrCheck(o,L){let bad=0;o.items.forEach(it=>{const l=L.find(x=>x.startsWith(it.item+' ')&&x.includes(it.cod));if(!l)return;
+  const m=l.match(/\s(?:MT|M|KG|PC|UN)\s+([\d.]+,\d+)\s.*\s([\d.]+,\d{2})$/);if(!m)return;const u=num(m[1]),t=num(m[2]);
+  if(u>0&&t>0&&Math.abs(it.qty*u-t)>Math.max(1,t*0.01)){it.desc+=' ⚠ OCR: conferir quantidade';bad++}});
+  o.items.forEach(it=>it.desc=it.desc.replace(/\s+\d{4}\s+\d{3}(?=\s|$)/,'').trim());   // tira CFOP/classif. fiscal que caem na descrição
+  o.ocrBad=bad;o.tipo=(o.tipo||'Orçamento')+' (OCR)'}
 async function readPdf(file){
   try{if(!window.pdfjsLib)throw new Error('leitor de PDF não carregou (sem internet ou CDN bloqueado)');const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;let L=[];
     for(let p=1;p<=doc.numPages;p++){const c=await(await doc.getPage(p)).getTextContent();L=L.concat(linesFromItems(c.items))}
-    const o=parseOrder(L);if(!o.items.length)throw new Error('Nenhum item reconhecido no PDF.');const parsed={...o,file:file.name};if(curMod()==='peso'){pvOrder=parsed;pvFromOrder()}else if(curMod()==='etiquetas'){etqOrder=parsed;etqLoad()}else{order=parsed;run()}toast(`${o.items.length} item(ns) lidos · ${o.tipo||'documento'} ${o.num||''}`)}
+    let ocr=null;
+    if(L.join('').replace(/\s/g,'').length<40){   // PDF só com imagem (orçamento impresso/escaneado): lê por OCR
+      if(curMod()==='etiquetas')throw new Error('PDF em imagem (sem texto). Para etiquetas use o PDF original do Qubex.');
+      ocr=await ocrPdf(doc);L=ocr.L}
+    const o=parseOrder(L);if(ocr)ocrCheck(o,ocr.L);if(!o.items.length)throw new Error('Nenhum item reconhecido no PDF.');const parsed={...o,file:file.name};if(curMod()==='peso'){pvOrder=parsed;pvFromOrder()}else if(curMod()==='etiquetas'){etqOrder=parsed;etqLoad()}else{order=parsed;run()}toast(ocr?`PDF em imagem lido por OCR: ${o.items.length} item(ns)${o.ocrBad?` · ${o.ocrBad} para conferir`:' · quantidades conferidas pelo valor'}`:`${o.items.length} item(ns) lidos · ${o.tipo||'documento'} ${o.num||''}`)}
   catch(e){toast('Erro no PDF: '+e.message)}}
 
 /* ---------- MOTOR ---------- */
