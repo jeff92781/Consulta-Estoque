@@ -383,6 +383,7 @@ function parseOrder(L){
         if(/^(S\s*\/\s*L|SEM\s+LOTE)$/i.test(t)){lote='S/L';break}   // S/L = sem lote: material existe, etiqueta sai com S/L
         if(/^[A-Z0-9][A-Z0-9.\-\/]*$/i.test(t)&&/\d/.test(t)&&!/MM2?$/i.test(t)){lote=t;break}
         if(j===i+1)desc+=' '+t}
+      desc=desc.replace(/\s+\d{2}\/\d{2}\/\d{4}\b.*$/,'');   // data de emissão que cai junto na descrição
       let qty=n>0?n*tam:(saldo||tam);   // Total/Parcial 0 = pedido sem lance definido: vale o saldo
       // saldo menor que lance × qtd (lote quebrado / parcial): vale o saldo. Múltiplo do lance → N peças do lance; senão → 1 peça com o saldo
       let pcs=n>0?Array(n).fill(tam):null;
@@ -407,6 +408,11 @@ function parseOrder(L){
   // código do cliente (ex.: 000001-09) — usado para identificar transferência entre CDs da Cobreflex
   const cc=(hci>=0?L.slice(hci,hci+4).join(' ').match(/\b(\d{6})\s*-\s*(\d{2})\b/):null)||L.join('\n').match(/^(\d{6})[\/-](\d{2})\s/m);
   const fi=L.findIndex(l=>/\bFILIAL$/.test(l));
+  // mesmo item quebrado em vários lotes sem saldo (já faturado / saldo 0): cada linha repete "2 × 50"; os lances são divididos entre os lotes
+  {const gr={};items.forEach(it=>{if(it.pieces&&!(it.saldo>0))(gr[it.item]=gr[it.item]||[]).push(it)});
+   Object.values(gr).forEach(g=>{if(g.length<2)return;const n=g[0].pieces.length,tam=g[0].pieces[0];
+     if(!g.every(it=>it.pieces.length===n&&it.pieces.every(p=>p===tam))||n<g.length)return;
+     g.forEach((it,k)=>{const q=Math.floor(n/g.length)+(k<n%g.length?1:0);it.pieces=Array(q).fill(tam);it.qty=q*tam})})}
   items.sort((a,b)=>(parseInt(a.item,10)||0)-(parseInt(b.item,10)||0));
   return{tipo,items,num:hc?hc[2]:g(/N[úu]mero:\s*(\S+)/i)||g(/OR[ÇC]AMENTO\s+(\d+)/i),
     em:hc?hc[4]:g(/Emiss[ãa]o:?\s*(\d{2}\/\d{2}\/\d{4})/i),
