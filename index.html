@@ -181,6 +181,13 @@ tr.fh{display:none}.vfoot{padding:8px 12px}.vfoot:empty{display:none}
 .xrow td{background:var(--panel2)}
 @media(max-width:700px){body{grid-template-columns:minmax(0,1fr)}.mods{grid-row:auto;grid-column:1;position:static;height:auto;flex-direction:row;padding:6px}.mods .logo{display:none}body>*:not(.mods){grid-column:1}}
 @media print{body{display:block}}
+.xhd{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.xbar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin-bottom:12px}.xbar div{height:100%;background:var(--warn);border-radius:5px}.xbar div.ok{background:var(--ok)}
+.xcards{display:flex;flex-wrap:wrap;gap:10px}.xc{display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 14px;min-width:160px}
+.xc b{font-size:20px;line-height:1.2;font-variant-numeric:tabular-nums}.xc span{font-size:12px;color:var(--mute)}.mono{font-family:ui-monospace,Consolas,monospace}
+.xlist{display:flex;flex-direction:column}.xr{display:grid;grid-template-columns:140px 110px 1fr;gap:12px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}.xr b{font-variant-numeric:tabular-nums}.xr span:last-child{color:var(--mute)}
+.xsug{font-size:12.5px;color:var(--mute);margin-top:10px}
+.pl-sig{font-size:2.1mm;line-height:1;text-align:right;color:#000;margin-top:.6mm;font-weight:400}
 </style></head><body>
 <header class="top">
   <div class="brand" style="margin-right:0"><div><span id="modTitle">Conferência de estoque</span><small>LoGTooLs · expedição e estoque</small></div></div>
@@ -396,7 +403,7 @@ function parseOrder(L){
   const hci=L.findIndex(l=>/^(\d{4})\s+(\d{6})\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/.test(l));
   const hc=hci>=0?L[hci].match(/^(\d{4})\s+(\d{6})\s+(.+?)\s+(\d{2}\/\d{2}\/\d{4})/):null;
   if(hc){const nx=(L[hci+1]||'').match(/^(.+?)\s+-\s+\d{6}-\d{2}\b/);if(nx)hc[3]=hc[3]+' '+nx[1]}  // nome do cliente quebrado em 2 linhas
-  if(hc)hc[3]=hc[3].replace(/\s+[PT]\s*-\s*(Parcial|Total)\b/i,'').replace(/\s+/g,' ').trim();   // coluna Faturamento (P - Parcial / T - Total) não faz parte do nome
+  if(hc)hc[3]=hc[3].replace(/\s+[PT]\s*-\s*(Parcial|Total)\b/i,'').replace(/\s*-\s*\d{6}-\d{2}\b.*$/,'').replace(/\s+/g,' ').trim();   // tira o código do cliente (000966-01)   // coluna Faturamento (P - Parcial / T - Total) não faz parte do nome
   // código do cliente (ex.: 000001-09) — usado para identificar transferência entre CDs da Cobreflex
   const cc=(hci>=0?L.slice(hci,hci+4).join(' ').match(/\b(\d{6})\s*-\s*(\d{2})\b/):null)||L.join('\n').match(/^(\d{6})[\/-](\d{2})\s/m);
   const fi=L.findIndex(l=>/\bFILIAL$/.test(l));
@@ -405,6 +412,7 @@ function parseOrder(L){
     em:hc?hc[4]:g(/Emiss[ãa]o:?\s*(\d{2}\/\d{2}\/\d{4})/i),
     cli:hc?hc[3]:g(/^\d{4,}\/\d{2}\s+(.+?)\s+\d{11,14}\b/)||g(/^\d{4,}-\d{2}\s*:\s*(.+?)\s+\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/),
     cliCod:cc?cc[1]+'-'+cc[2]:'',
+    usr:(()=>{const n=g(/Nome:\s*([^|\]]+?)\s*(?:\||\])/i).split(/\s+/)[0]||'';return n?n.charAt(0).toUpperCase()+n.slice(1).toLowerCase():''})(),   // quem gerou o PDF no Qubex (rodapé "Nome: …")
     fil:hc?hc[1]:(fi>=0&&/^\d{4}$/.test(L[fi+1]||'')?L[fi+1]:'')}}
 window.__parseOrder=parseOrder;
 /* ---------- OCR (PDF em imagem) — tesseract.js carregado só quando precisa ---------- */
@@ -524,10 +532,16 @@ function concNote(r,R){if(!r.left||!r.left.length)return'';const need=Math.min(.
 // "Não atende na filial" clicável: lotes do mesmo código nas outras filiais (que podem ser origem de transferência)
 // "Não atende na filial" clicável: lotes do código na própria filial consultada — para negociar atendimento parcial / outro lance
 function origemOf(r){if(!only||r.st!=='no'||!r.lots)return null;const ls=r.lots.filter(l=>l.f===prio&&l.disp>0);return ls.length?{f:prio,ls}:null}
-function outBox(r,o){const need=Math.max(...r.pieces),ls=[...o.ls].sort((x,y)=>y.disp-x.disp),s=ls.reduce((t,l)=>t+l.disp,0),tot=r.pieces.reduce((a,b)=>a+b,0);
-  return `<div class="xbox"><div class="xt">Disponível em <b>${esc(fname(o.f))}</b> · ${ls.length} lote(s) · <b>${fmt(s)} m</b> de <b>${esc(r.cod)}</b> <span class="sub">(pedido: ${r.pieces.length>1?r.pieces.length+' × '+fmt(need)+' m':fmt(tot)+' m'})</span></div>
-    <div class="xg"><div class="xf">${ls.map(l=>`<div class="xl"><span>${esc(l.lote)}</span><span>${fmt(l.disp)} m</span>${custoM(l)?`<span class="sub">${brl(custoM(l))}/m</span>`:''}</div>`).join('')}</div></div>
-    <div class="sub" style="margin-top:6px">Nenhum lote sozinho atende ${fmt(need)} m${r.pieces.length>1?' por lance':''}${s>=tot?' — a soma dos lotes cobre o total, mas exige lances menores':''}. Use para negociar com o vendedor.</div></div>`}
+function outBox(r,o){const ls=[...o.ls].sort((x,y)=>y.disp-x.disp),s=ls.reduce((t,l)=>t+l.disp,0),tot=r.pieces.reduce((a,b)=>a+b,0),pc=Math.min(100,Math.round(s/tot*100)),full=s>=tot;
+  // sugestão de negociação: o que dá para atender agora e como quebrar o lance
+  let sug;if(!full)sug=`atender ${fmt(s)} m agora e ${fmt(tot-s)} m depois`;
+  else{let rest=tot;const parts=[];for(const l of ls){if(rest<=0)break;const q=Math.min(l.disp,rest);parts.push(q);rest-=q}sug=`${parts.length} lances — ${parts.map(q=>fmt(q)+' m').join(' + ')}`}
+  const card=l=>`<div class="xc"><b>${fmt(l.disp)} m</b><span class="mono">lote ${esc(l.lote)}</span><span><i aria-hidden="true">⌂</i> ${esc(fname(l.f))}</span></div>`;
+  const row=l=>`<div class="xr"><span class="mono">${esc(l.lote)}</span><b>${fmt(l.disp)} m</b><span>${esc(fname(l.f))}</span></div>`;
+  return `<div class="xbox"><div class="xhd"><span><b>${esc(fname(o.f))}</b> <span class="sub">· ${esc(r.cod)}</span></span><span><b>${fmt(s)} m</b> <span class="sub">de ${fmt(tot)} m${r.pieces.length>1?` (${r.pieces.length} × ${fmt(Math.max(...r.pieces))} m)`:''} · ${full?(ls.length>1?'cobre em '+ls.length+' lances':'cobre'):pc+'%'}</span></span></div>
+    <div class="xbar" role="img" aria-label="Cobertura do pedido: ${pc}%"><div style="width:${pc}%" class="${full?'ok':''}"></div></div>
+    <div class="${ls.length>6?'xlist':'xcards'}">${ls.map(ls.length>6?row:card).join('')}</div>
+    <div class="xsug">💬 Sugestão: ${sug}.</div></div>`}
 // central de operação: o que precisa de ação aparece; o que já está pronto fica oculto
 let confView=LS.get('cp_view','act');
 const catOf=r=>r.urg||r.st==='no'||r.st==='pa'?'act':(r.st==='tr'||r.st==='mx')?'tr':'ok';
@@ -806,7 +820,8 @@ function etqLabel(r){const f=r.fam||{},o=etqOrder||{},it=r.it;
   <div class="pl-comp">Comprimento: ${fmt(r.meters)} M</div>
   <div class="pl-s">${r.tipo==='bobina'?`Bobina: ${esc(r.bob)}`:'Rolo'} &nbsp;·&nbsp; Peso líq.: ${fmtKg(r.net)} &nbsp;·&nbsp; Bruto: ${fmtKg(r.gross)}</div>
   <div class="pl-lote">Lote: ${esc(it.lote||'—')} &nbsp; DATA: ${esc(dt)}</div>
-  ${(()=>{const e=etqEnd()||['',''],mx=Math.max(...e.map(x=>x.length));return `<div class="pl-end" style="font-size:${mx>56?2.6:2.9}mm">${e.map(esc).join('<br>')}</div>`})()}</div>`}
+  ${(()=>{const e=etqEnd()||['',''],mx=Math.max(...e.map(x=>x.length));return `<div class="pl-end" style="font-size:${mx>56?2.6:2.9}mm">${e.map(esc).join('<br>')}</div>`})()}
+  <div class="pl-sig">${o.usr?esc(o.usr)+' · ':''}${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}</div></div>`}
 function etqRender(){
   const tb=$('#etqTab tbody'),o=etqOrder;
   $('#etqDoc').textContent=o?`${o.tipo||'Documento'} ${o.num||''} · ${o.cli||''}${o.fil?` · filial ${fname(o.fil)}`:''}`:'';
