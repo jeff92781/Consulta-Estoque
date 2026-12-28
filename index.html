@@ -478,19 +478,12 @@ function concNote(r,R){if(!r.left||!r.left.length)return'';const need=Math.min(.
   const tot=big.reduce((s,l)=>s+l.disp,0),pc=r.lots.filter(l=>l.disp<need&&(!fil||fil.includes(l.f))).reduce((s,l)=>s+l.disp,0);
   return `<div class="sub" style="margin-top:6px;color:var(--warn,#f0a83a)">Estoque disputado no próprio pedido: os lotes ≥ ${fmt(need)} m ${fil?'na '+esc(fname(prio)):''} (${lots.map(l=>fmt(l.disp)).join(' / ')} m = ${fmt(tot)} m) foram usados pelos itens ${its.join(', ')}. Os demais ${fmt(pc)} m estão em lotes menores que ${fmt(need)} m.${only?' Desligue "Somente esta filial" para ver transferência.':''}</div>`}
 // "Não atende na filial" clicável: lotes do mesmo código nas outras filiais (que podem ser origem de transferência)
-const byF=(lots,f)=>lots.filter(l=>l.f===f&&l._rem>0);
-// "Não atende na filial" clicável: lotes do mesmo código nas outras filiais (que podem ser origem de transferência)
-function origemOf(r,R){if(!only||r.st!=='no'||!r.lots)return null;
-  const fs=[...new Set(r.lots.filter(l=>l.f!==prio&&l.disp>0&&!NO_ORIGIN.includes(l.f)).map(l=>l.f))];if(!fs.length)return null;
-  const cov=(x,f,st)=>{const y=tryFill(x.pieces,byF(x.lots,f),st&&!x.roll);return y.left.length?0:1};
-  const sc=fs.map(f=>{const ls=r.lots.filter(l=>l.f===f&&l.disp>0),mx=Math.max(...ls.map(l=>l.disp)),covered=ls.reduce((t,l)=>t+l.disp,0);
-    return{f,strict:cov(r,f,true),full:cov(r,f,false),conc:R.filter(o=>o.st==='no'&&o.lots).reduce((t,o)=>t+cov(o,f,false),0),mx,covered}});
-  sc.sort((x,y)=>y.full-x.full||y.strict-x.strict||y.conc-x.conc||y.mx-x.mx||y.covered-x.covered||x.f.localeCompare(y.f));return sc[0]}
-// "Não atende na filial" clicável: lotes do código na filial de origem sugerida (que atende o item, concentrando as transferências)
-function outBox(r,o){const need=Math.max(...r.pieces),ls=r.lots.filter(l=>l.f===o.f&&l.disp>0).sort((x,y)=>y.disp-x.disp),s=ls.reduce((t,l)=>t+l.disp,0);
-  return `<div class="xbox"><div class="xt">Origem: <b>${esc(fname(o.f))}</b> · ${ls.length} lote(s) · ${fmt(s)} m de <b>${esc(r.cod)}</b>${o.full?'':' · <b class="wrn">não cobre o item inteiro</b>'}</div>
-    <div class="xg"><div class="xf">${ls.map(l=>`<div class="xl${l.disp>=need?' ok':''}"><span>${esc(l.lote)}</span><span>${fmt(l.disp)} m${l.disp>=need?' ✓':''}</span></div>`).join('')}</div></div>
-    <div class="sub" style="margin-top:6px">${ls.some(l=>l.disp>=need)?`✓ = lote que sozinho atende ${r.pieces.length>1?'o maior lance ('+fmt(need)+' m)':fmt(need)+' m'}. `:`Nenhum lote sozinho atende ${fmt(need)} m. `}Para transferir, desligue "Somente esta filial".</div></div>`}
+// "Não atende na filial" clicável: lotes do código na própria filial consultada — para negociar atendimento parcial / outro lance
+function origemOf(r){if(!only||r.st!=='no'||!r.lots)return null;const ls=r.lots.filter(l=>l.f===prio&&l.disp>0);return ls.length?{f:prio,ls}:null}
+function outBox(r,o){const need=Math.max(...r.pieces),ls=[...o.ls].sort((x,y)=>y.disp-x.disp),s=ls.reduce((t,l)=>t+l.disp,0),tot=r.pieces.reduce((a,b)=>a+b,0);
+  return `<div class="xbox"><div class="xt">Disponível em <b>${esc(fname(o.f))}</b> · ${ls.length} lote(s) · <b>${fmt(s)} m</b> de <b>${esc(r.cod)}</b> <span class="sub">(pedido: ${r.pieces.length>1?r.pieces.length+' × '+fmt(need)+' m':fmt(tot)+' m'})</span></div>
+    <div class="xg"><div class="xf">${ls.map(l=>`<div class="xl"><span>${esc(l.lote)}</span><span>${fmt(l.disp)} m</span>${custoM(l)?`<span class="sub">${brl(custoM(l))}/m</span>`:''}</div>`).join('')}</div></div>
+    <div class="sub" style="margin-top:6px">Nenhum lote sozinho atende ${fmt(need)} m${r.pieces.length>1?' por lance':''}${s>=tot?' — a soma dos lotes cobre o total, mas exige lances menores':''}. Use para negociar com o vendedor.</div></div>`}
 const stLbl=k=>only&&k==='ok'?['Atende na filial','s-ok']:only&&k==='no'?['Não atende na filial','s-no']:ST[k];
 // agrupa lances do mesmo lote: 150 × 100 m vira uma linha
 const grp=al=>{const m=new Map();al.forEach(a=>{const g=m.get(a.l)||{l:a.l,q:0,n:0,sz:new Set()};g.q+=a.q;g.n++;g.sz.add(a.q);m.set(a.l,g)});return[...m.values()]};
@@ -522,13 +515,13 @@ function render(){
     <td data-l="Item">${esc(r.item)}</td>
     <td data-l="Código"><span class="cod">${esc(r.cod)}</span><div class="sub">${esc(r.desc||r.descE)}</div>${r.obs?`<div class="sub">${esc(r.obs)}</div>`:''}</td>
     <td class="n" data-l="Qtd">${fmt(r.qty)} ${esc(r.um)}${r.pieces.length>1?`<div class="sub">${r.pieces.length} ${r.roll?'rolos':'lances'}</div>`:''}</td>
-    <td data-l="Status">${origemOf(r,R)?`<button class="st ${stLbl(r.st)[1]} stx" data-x="${ri}" aria-expanded="false" title="Ver lotes na filial de origem">${stLbl(r.st)[0]} <span class="car">▾</span></button>`:`<span class="st ${stLbl(r.st)[1]}">${stLbl(r.st)[0]}</span>`}${r.st==='tr'?`<div class="sub">de ${esc(fname(r.via))}</div>`:''}${r.left.length?`<div class="sub wrn">faltam ${fmt(r.left.reduce((a,b)=>a+b,0))} m${r.left.length>1?` (${r.left.length} lances)`:''}</div>`:''}</td>
+    <td data-l="Status">${origemOf(r)?`<button class="st ${stLbl(r.st)[1]} stx" data-x="${ri}" aria-expanded="false" title="Ver lotes disponíveis nesta filial">${stLbl(r.st)[0]} <span class="car">▾</span></button>`:`<span class="st ${stLbl(r.st)[1]}">${stLbl(r.st)[0]}</span>`}${r.st==='tr'?`<div class="sub">de ${esc(fname(r.via))}</div>`:''}${r.left.length?`<div class="sub wrn">faltam ${fmt(r.left.reduce((a,b)=>a+b,0))} m${r.left.length>1?` (${r.left.length} lances)`:''}</div>`:''}</td>
     <td data-l="Atendimento">${r.al.length?alloc(r.al,r.roll):`<span class="sub">${r.big?`Maior lote: ${fmt(r.big.disp)} m em ${esc(fname(r.big.f))}${only&&r.big.f!==prio?' (fora da consulta)':''}`:'Código sem saldo em nenhuma filial'}</span>`}${concNote(r,R)}</td>
     <td data-l="Alertas">${r.urg?urgBox(r.urg,r.st!=='ok'):''}
       ${r.sim?`<div class="box sim"><span class="t">SIMILAR · ${esc(r.sim.cod)}</span>${esc(r.sim.desc)}${r.sim.down?'<br><b class="wrn">Atenção: pedido é ATOX e o similar não é — confirmar com o cliente.</b>':''}
         <div style="margin-top:6px"><span class="st ${ST[r.sim.st][1]}">${r.sim.st==='ok'?'Atende na prioritária':'Transferir de '+esc(fname(r.sim.via))}</span></div><div style="margin-top:6px">${alloc(r.sim.al,r.roll)}</div></div>
         ${r.sim.urgP?urgBox(r.sim.urgP,r.sim.st!=='ok'):''}`:''}
-      ${!r.urg&&!r.sim?'<span class="sub">—</span>':''}</td></tr>${(o=>o?`<tr class="xrow" id="xr${ri}" hidden><td colspan="6">${outBox(r,o)}</td></tr>`:'')(origemOf(r,R))}`).join('')}
+      ${!r.urg&&!r.sim?'<span class="sub">—</span>':''}</td></tr>${(o=>o?`<tr class="xrow" id="xr${ri}" hidden><td colspan="6">${outBox(r,o)}</td></tr>`:'')(origemOf(r))}`).join('')}
   </tbody></table></div></section>
   ${(()=>{const m=buildMail(R,o);return m?`<section class="grid mail"><div class="gbar"><strong>Mensagem ao vendedor</strong><button class="btn sm pri" id="cpMail">Copiar mensagem</button></div><div style="padding:12px"><textarea id="mailTxt" aria-label="Mensagem ao vendedor">${esc(m)}</textarea><p class="note">Previsão de transferência: 3 dias úteis a partir de hoje (sem contar sábado e domingo; feriados não descontados). O texto pode ser editado antes de copiar.</p></div></section>`:''})()}`;
   document.querySelectorAll('.stx').forEach(b=>b.onclick=()=>{const t=$('#xr'+b.dataset.x),op=t.hidden;t.hidden=!op;b.setAttribute('aria-expanded',op);b.querySelector('.car').textContent=op?'▴':'▾'});
